@@ -51,7 +51,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 | `--output` | Output file. `.ts` → TypeScript, `.js` → JavaScript + `.d.ts` alongside, `.json` → [design tokens](/guide/design-tokens) |
 | `--exclude` | Glob pattern for files to exclude (repeatable: `--exclude "**/a/**" --exclude "**/b/**"`). A negated `--input` glob excludes too: `--input "!**/vendor/**"` |
 | `--prefix` | Prefix for generated keys: `--prefix theme` → `themeColorPrimary` |
-| `--naming` | Key naming — see [Naming conventions](/guide/naming-conventions) |
+| `--naming` | Key naming — see [Naming conventions](/guide/naming-conventions). Another spelling of one (`snake_case`, `PascalCase`) is rejected with a hint at the value to use |
 | `--selector` | Extra CSS selector to scan for variables (repeatable: `--selector ".dark" --selector "[data-theme='dark']"`) |
 | `--theme` | Named theme block (repeatable: `--theme dark='[data-theme="dark"]'`) — see [Theme values](/guide/supported-formats#theme-values) |
 | `--group` | Nest keys by each variable's first hyphen segment — see [Grouped output](#grouped-output) |
