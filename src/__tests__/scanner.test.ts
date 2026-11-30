@@ -306,6 +306,22 @@ describe('createFileMatcher', () => {
   });
 });
 
+describe('createFileMatcher with a negated glob', () => {
+  const cwd = join(tmpdir(), 'project');
+
+  it('reads it as an exclusion', () => {
+    const isMatch = createFileMatcher(['styles/**/*.css', '!styles/vendor/**'], undefined, cwd);
+    expect(isMatch(join(cwd, 'styles', 'a.css'))).toBe(true);
+    expect(isMatch(join(cwd, 'styles', 'vendor', 'lib.css'))).toBe(false);
+    expect(isMatch(join(cwd, 'styles', 'a.ts'))).toBe(false);
+    expect(isMatch(join(cwd, 'src', 'main.ts'))).toBe(false);
+  });
+
+  it('matches nothing without a positive glob', () => {
+    expect(createFileMatcher('!styles/vendor/**', undefined, cwd)(join(cwd, 'styles', 'a.css'))).toBe(false);
+  });
+});
+
 describe('globBaseDirs', () => {
   const cwd = join(tmpdir(), 'project', 'app');
 
@@ -429,6 +445,10 @@ describe('globWatchRoots', () => {
     expect(globWatchRoots('src/**/*.css', cwd)).toEqual([{ dir: join(cwd, 'src') }]);
     expect(globWatchRoots('src/{a/b,c}/*.css', cwd)).toEqual([{ dir: join(cwd, 'src') }]);
     expect(globWatchRoots('src/{a,b}/*.css', cwd)).toEqual([{ dir: join(cwd, 'src'), depth: 1 }]);
+  });
+
+  it('has no root for a negated glob', () => {
+    expect(globWatchRoots(['src/*.css', '!vendor/**', '!src/legacy/**/*.css'], cwd)).toEqual([{ dir: join(cwd, 'src'), depth: 0 }]);
   });
 
   it('keeps the deepest depth for globs sharing a directory', () => {
