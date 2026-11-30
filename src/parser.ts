@@ -159,7 +159,22 @@ function extractValue(text: string, start: number): string {
     else if (char === open[open.length - 1]) open.pop();
     else if (char === '}' || (char === ';' && open.length === 0)) break;
   }
-  return text.slice(start, i).trim();
+  return joinLines(text.slice(start, i).trim());
+}
+
+// A value written over several lines (a font stack, a list of shadows) reads
+// as one line: each line break, with the indentation around it, becomes a
+// single space. Quoted content is left as is.
+function joinLines(value: string): string {
+  if (!/[\n\r]/.test(value)) return value;
+  const masked = maskQuotedContent(value);
+  let result = '';
+  let last = 0;
+  for (const match of masked.matchAll(/\s*[\n\r]\s*/g)) {
+    result += value.slice(last, match.index) + ' ';
+    last = match.index + match[0].length;
+  }
+  return result + value.slice(last);
 }
 
 type OnProperty = (name: string, value: string, position: number, conditional: boolean) => void;

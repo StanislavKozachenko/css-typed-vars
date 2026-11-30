@@ -613,3 +613,38 @@ describe('conditional declarations', () => {
     expect(parseThemedDeclarations(css, undefined, {}).docs).toEqual(new Map([['--bg', { description: 'Page background' }]]));
   });
 });
+
+describe('a value written over several lines', () => {
+  it('is joined into one line', () => {
+    const css = `:root {
+      --font-sans: "Inter",
+          system-ui,
+          sans-serif;
+      --shadow:
+        0 1px 2px rgb(0 0 0 / 0.1),
+        0 4px 8px rgb(0 0 0 / 0.2);
+      --grid: [full-start] 1fr\r\n        [full-end];
+    }`;
+    expect(parseVarDeclarations(css)).toEqual(new Map([
+      ['--font-sans', '"Inter", system-ui, sans-serif'],
+      ['--shadow', '0 1px 2px rgb(0 0 0 / 0.1), 0 4px 8px rgb(0 0 0 / 0.2)'],
+      ['--grid', '[full-start] 1fr [full-end]'],
+    ]));
+  });
+
+  it('keeps other whitespace, and quoted content, as written', () => {
+    const css = `:root { --a: 1px  2px; --content: "a\\\n  b"; }`;
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--a', '1px  2px'], ['--content', '"a\\\n  b"']]));
+  });
+
+  it('applies to theme values and @property initial values', () => {
+    const css = `
+      @property --shadow { syntax: '*'; inherits: false; initial-value: 0 0 0 red,
+        0 0 0 blue; }
+      .dark { --shadow: 0 0 1px white,
+        0 0 2px white; }
+    `;
+    expect(parsePropertyRules(css).get('--shadow')?.initialValue).toBe('0 0 0 red, 0 0 0 blue');
+    expect(parseThemedDeclarations(css, undefined, { dark: '.dark' }).themes.get('dark')).toEqual(new Map([['--shadow', '0 0 1px white, 0 0 2px white']]));
+  });
+});
