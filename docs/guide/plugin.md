@@ -91,7 +91,7 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the [CL
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `input` | `string \| string[]` | — | Glob pattern for CSS/SCSS/Less files |
-| `exclude` | `string \| string[]` | — | Glob pattern(s) for files to exclude |
+| `exclude` | `string \| string[]` | — | Glob pattern(s) for files to exclude. A negated `input` glob (`'!**/vendor/**'`) excludes too |
 | `prefix` | `string` | — | Prefix for generated keys: `'theme'` → `themeColorPrimary` |
 | `naming` | `'camelCase' \| 'snake' \| 'kebab' \| 'constant' \| 'pascal'` | `'camelCase'` | Key naming convention — see [Naming conventions](/guide/naming-conventions) |
 | `selectors` | `string[]` | — | Extra CSS selectors to scan, e.g. `['.dark', '[data-theme="dark"]']` |
