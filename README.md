@@ -497,7 +497,7 @@ By default, variables are scanned from `:root {}` blocks (including attribute se
 
 When a variable is declared in several files, the last file read wins. Files are read in `input` order (a file matched by several globs counts at the last one), and within a glob a directory's files come before its subdirectories', alphabetically — so `styles/themes/dark.css` overrides `styles/tokens.css`.
 
-By default, a variable redeclared in another block (`:root[data-theme="dark"]`, or a `selectors` entry) simply overwrites its `@default` value — last one wins. The `themes` option names those blocks instead, so each theme's value is kept separately:
+By default, a variable redeclared in another block (`:root[data-theme="dark"]`, or a `selectors` entry) simply overwrites its `@default` value — last one wins. A conditional declaration is the exception: one inside an `@media`, `@supports` or `@container` rule, or in a rule nested in the block (`:root { .compact & { --gap: 2px; } }`), doesn't replace an unconditional one, in the same file or another — it's only used when the variable has no other value. The `themes` option names those blocks instead, so each theme's value is kept separately:
 
 ```js
 // css-typed-vars.config.js
@@ -532,7 +532,7 @@ export const cssVars = {
 
 - Theme blocks are kept out of the default value, so `@default` always shows the base (`:root`/`@theme`/`selectors`) value.
 - A variable declared only inside a theme (`--glow` above) is still generated, with just its theme tags.
-- An `@media` theme matches by its prelude, ignoring whitespace and case. Other `@media` blocks are read as before.
+- An `@media` theme matches by its prelude, ignoring whitespace and case, whether it wraps the `:root`/`@theme` block or is nested in it (`:root { @media (prefers-color-scheme: dark) { --bg: #000; } }`). Other `@media` blocks are read as before.
 - On the CLI, pass `--theme <name>=<selector>` (repeatable): `--theme dark='[data-theme="dark"]'`.
 
 ## Doc comments

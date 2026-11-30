@@ -541,3 +541,75 @@ el.style.setProperty('--e', '1px');`;
     expect([...parseSourceDeclaredNames("const s = { color: 'var(--x)', gap: 'var(--y, 1px)' };")]).toEqual([]);
   });
 });
+
+describe('conditional declarations', () => {
+  it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
+    const css = `
+      @supports (color: oklch(0 0 0)) { :root { --bg: oklch(1 0 0); } }
+      :root { --bg: white; }
+      @media (prefers-color-scheme: dark) { :root { --bg: black; } }
+      @container (min-width: 40rem) { :root { --bg: gray; } }
+    `;
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--bg', 'white']]));
+  });
+
+  it('keeps the unconditional value over one in a nested rule', () => {
+    const css = `:root {
+      --bg: white;
+      --gap: 4px;
+      @media (prefers-color-scheme: dark) { --bg: black; }
+      .compact & { --gap: 2px; }
+    }`;
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--bg', 'white'], ['--gap', '4px']]));
+  });
+
+  it('uses the conditional value when there is no other, the last one winning', () => {
+    const css = `
+      :root { @media (min-width: 40rem) { --cols: 2; } }
+      @media (min-width: 80rem) { :root { --cols: 4; } }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {});
+    expect(parsed.declarations).toEqual(new Map([['--cols', '4']]));
+    expect(parsed.conditional).toEqual(new Set(['--cols']));
+  });
+
+  it('does not treat @layer, or a brace in a value, as a condition', () => {
+    const css = `
+      :root { --a: 1; --json: { "a": 1 }; --b: 1; background: url(data:image/png;base64,AAA=); --c: 1; }
+      @layer theme { :root { --a: 2; } }
+      :root { --b: 2; --c: 2; }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {});
+    expect(parsed.declarations).toEqual(new Map([['--a', '2'], ['--json', '{ "a": 1 }'], ['--b', '2'], ['--c', '2']]));
+    expect(parsed.conditional).toEqual(new Set());
+  });
+
+  it('reads a theme @media rule nested in a base block', () => {
+    const css = `:root {
+      --bg: white;
+      @media (prefers-color-scheme: dark) {
+        --bg: black;
+        .card & { --bg: gray; }
+      }
+    }`;
+    const parsed = parseThemedDeclarations(css, undefined, { dark: '@media (prefers-color-scheme: dark)' });
+    expect(parsed.declarations).toEqual(new Map([['--bg', 'white']]));
+    expect(parsed.themes.get('dark')).toEqual(new Map([['--bg', 'black']]));
+  });
+
+  it('keeps a theme selector nested in a base block out of the default value', () => {
+    const css = `:root { &[data-theme="dark"] { --bg: black; --ink: white; } --bg: white; }`;
+    const parsed = parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark"]' });
+    expect(parsed.declarations).toEqual(new Map([['--bg', 'white']]));
+    expect(parsed.themes.get('dark')).toEqual(new Map([['--bg', 'black'], ['--ink', 'white']]));
+  });
+
+  it('takes the doc comment of the declaration whose value is kept', () => {
+    const css = `:root {
+      /** Page background */
+      --bg: white;
+      @media print { /** Paper */ --bg: none; }
+    }`;
+    expect(parseThemedDeclarations(css, undefined, {}).docs).toEqual(new Map([['--bg', { description: 'Page background' }]]));
+  });
+});

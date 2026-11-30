@@ -85,7 +85,7 @@ import {
   parseVarNames,         // (css: string, selectors?: string[]) => string[]
   parseVarDeclarations,  // (css: string, selectors?: string[]) => Map<string, string>
   parsePropertyRules,    // (css: string) => Map<string, PropertyRule>
-  parseThemedDeclarations, // (css, selectors, themes) => { declarations, themes }
+  parseThemedDeclarations, // (css, selectors, themes) => { declarations, conditional, themes, docs }
   scanVarNames,          // (patterns, exclude?, selectors?) => Promise<string[]>
   scanVarDeclarations,   // (patterns, exclude?, selectors?) => Promise<Map<string, string>>
   scanCss,               // (patterns, exclude?, selectors?, themes?) => Promise<{ declarations, properties, themes }>

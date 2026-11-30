@@ -259,6 +259,16 @@ describe('scanCss', () => {
     expect(bThenA.properties.get('--color-primary')?.syntax).toBe("'<color>'");
   });
 
+  it('keeps an unconditional value over a conditional one from a later file', async () => {
+    await writeFile(join(propsDir, 'c-dark.css'), `@media (prefers-color-scheme: dark) { :root { --spacing-md: 6px; --ink: white; } }`);
+    await writeFile(join(propsDir, 'd-print.css'), `:root { @media print { --ink: black; } }`);
+    const result = await scanCss([`${propsDir}/a.css`, `${propsDir}/c-dark.css`, `${propsDir}/d-print.css`, `${propsDir}/a.css`]);
+    expect(result.declarations.get('--spacing-md')).toBe('8px');
+    const reversed = await scanCss([`${propsDir}/a.css`, `${propsDir}/c-dark.css`, `${propsDir}/d-print.css`]);
+    expect(reversed.declarations.get('--spacing-md')).toBe('8px');
+    expect(reversed.declarations.get('--ink')).toBe('black');
+  });
+
   it('returns an empty properties map when there are no @property rules', async () => {
     const result = await scanCss(`${dir}/a.css`);
     expect(result.properties.size).toBe(0);
