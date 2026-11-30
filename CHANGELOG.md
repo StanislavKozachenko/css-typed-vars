@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.0] - 2026-11-30
+
+### Added
+
+- suggest the naming convention for an invalid --naming value
+
+### Fixed
+
+- join a value written over several lines into one
+- read a negated input glob as an exclusion when watching
+- keep the default value over one from an @media or nested rule
+
+### Changed
+
+- mention the hint for an invalid --naming value
+- note that a multi-line value is joined into one line
+- mention negated input globs
+- describe how conditional declarations affect the default value
+
+---
+
+
 ## [0.13.1] - 2026-11-27
 
 ### Fixed
