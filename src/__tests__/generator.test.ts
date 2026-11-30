@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { generateCode, generateDeclaration, generateJs, generateTokens, findKeyCollisions, computeKey, computeKeyPath } from '../generator.js';
 import type { PropertyRule } from '../parser.js';
 
+// Compiling with the TypeScript API takes seconds on a busy or slow machine.
+const TYPE_CHECK_TIMEOUT = 60_000;
+
 describe('generateCode', () => {
   it('generates typed constants from var names', () => {
     const result = generateCode(['--color-primary', '--spacing-md']);
@@ -568,7 +571,7 @@ describe('runtime helpers (helpers: true)', () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
-  });
+  }, TYPE_CHECK_TIMEOUT);
 
   it('returns the property name at runtime', () => {
     const js = generateJs(['--color-primary', '--gap'], { helpers: true });
@@ -602,7 +605,7 @@ describe('runtime helpers (helpers: true)', () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
-  });
+  }, TYPE_CHECK_TIMEOUT);
 });
 
 
