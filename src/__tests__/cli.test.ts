@@ -265,6 +265,23 @@ describe('CLI with a single config', () => {
     expect(stderr).toContain('css-typed-vars: invalid --naming value "shouty".');
   });
 
+  it('suggests the naming convention an invalid --naming value was meant to be', async () => {
+    const cases = { camel: 'camelCase', camelcase: 'camelCase', snake_case: 'snake', 'kebab-case': 'kebab', PascalCase: 'pascal', CONSTANT_CASE: 'constant', pascl: 'pascal' };
+    for (const [value, expected] of Object.entries(cases)) {
+      const { status, stderr } = await runCli({}, ['--input', 'x.css', '--output', 'vars.ts', '--naming', value]);
+      expect(status).toBe(1);
+      expect(stderr).toContain(`css-typed-vars: invalid --naming value "${value}". Did you mean ${expected}? Valid values: camelCase, snake, kebab, constant, pascal`);
+    }
+  });
+
+  it('suggests a naming convention for a value from the config file too', async () => {
+    const { status, stderr } = await runCli({
+      'css-typed-vars.config.json': JSON.stringify({ input: 'x.css', output: 'vars.ts', naming: 'snake_case' }),
+    }, []);
+    expect(status).toBe(1);
+    expect(stderr).toContain('invalid --naming value "snake_case". Did you mean snake?');
+  });
+
   it('warns about unknown config keys, suggesting the closest option, and accepts $schema', async () => {
     const { status, stderr } = await runCli({
       'css-typed-vars.config.json': JSON.stringify({
