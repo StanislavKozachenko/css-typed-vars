@@ -162,7 +162,7 @@ function extractValue(text: string, start: number): string {
   return text.slice(start, i).trim();
 }
 
-type OnProperty = (name: string, value: string, position: number) => void;
+type OnProperty = (name: string, value: string, position: number, conditional: boolean) => void;
 
 // `!important` flags the declaration; it isn't part of the variable's value.
 const IMPORTANT = /\s*!\s*important$/i;
@@ -174,13 +174,83 @@ const DECLARATION_NAME = /(?<=(?:^|[{;}])\s*)--[\w-]+(?=\s*:)/g;
 
 // Calls onProperty for each custom-property declaration in block, with its
 // position in the enclosing text (`offset` is where the block starts).
-function forEachProperty(block: string, onProperty: OnProperty, offset = 0): void {
+function forEachProperty(
+  block: string,
+  onProperty: (name: string, value: string, position: number) => void,
+  offset = 0,
+): void {
   const masked = maskQuotedContent(block);
   for (const prop of masked.matchAll(DECLARATION_NAME)) {
     const name = prop[0];
     const colonIndex = block.indexOf(':', prop.index + name.length);
     onProperty(name, extractValue(block, colonIndex + 1).replace(IMPORTANT, ''), offset + prop.index);
   }
+}
+
+const inRanges = (ranges: Range[], position: number) => ranges.some(([start, end]) => position >= start && position < end);
+
+// The `[start, end)` body of every rule nested directly in block — `&:hover { ... }`,
+// `@media (...) { ... }` — as opposed to its own declarations. A brace in a
+// custom property's value (`--json: { "a": 1 }`) doesn't open one.
+function nestedRanges(block: string): Range[] {
+  const masked = maskQuotedContent(block);
+  const ranges: Range[] = [];
+  const statement = /\s*(--[\w-]+\s*:)?/y;
+  let i = 0;
+  while (i < block.length) {
+    statement.lastIndex = i;
+    const match = statement.exec(masked)!;
+    i = statement.lastIndex;
+    if (match[1]) {
+      // A custom property: skip its value, braces included.
+      const raw = block.slice(i);
+      i += raw.length - raw.trimStart().length + extractValue(block, i).length;
+      while (i < block.length && block[i] !== ';' && block[i] !== '}') i++;
+      i++;
+      continue;
+    }
+    // A `;` or brace inside parentheses (`url(data:image/png;base64,...)`) doesn't end the statement.
+    for (let depth = 0; i < block.length; i++) {
+      const char = masked[i];
+      if (char === '(') depth++;
+      else if (char === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0 && (char === ';' || char === '{' || char === '}')) break;
+    }
+    if (masked[i] === '{') {
+      const body = extractBlock(block, i + 1);
+      ranges.push([i + 1, i + 1 + body.length]);
+      i += body.length + 1;
+    }
+    i++;
+  }
+  return ranges;
+}
+
+// Like forEachProperty, for the block's own declarations only — not those of
+// the rules nested in it.
+function forEachOwnProperty(
+  block: string,
+  onProperty: (name: string, value: string, position: number) => void,
+  offset = 0,
+): void {
+  const nested = nestedRanges(block);
+  forEachProperty(block, (name, value, position) => {
+    if (!inRanges(nested, position - offset)) onProperty(name, value, position);
+  }, offset);
+}
+
+// The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
+// `@container`) in comment-stripped css, nested ones included.
+function conditionalRanges(stripped: string): Range[] {
+  const masked = maskQuotedContent(stripped);
+  const ranges: Range[] = [];
+  const openRegex = /@(?:media|supports|container)\b[^{;]*\{/gi;
+  let match: RegExpExecArray | null;
+  while ((match = openRegex.exec(masked))) {
+    const start = match.index + match[0].length;
+    ranges.push([start, start + extractBlock(stripped, start).length]);
+  }
+  return ranges;
 }
 
 // Walks every block opened by one of `selectors` in already comment-stripped
@@ -212,9 +282,13 @@ const BASE_SELECTORS = [':root', '@theme'];
 // Walks every `:root`/custom-selector block in css, calling onProperty for
 // each custom-property declaration found. Shared by parseVarNames (which
 // only needs the name) and parseVarDeclarations (which also needs the value).
-// Blocks whose body starts inside one of `skip` (theme blocks) are left out —
-// comparing body positions, a theme match like `[data-theme="dark"]` and the
-// base `:root` match on `:root[data-theme="dark"] {` resolve to the same block.
+// Declarations inside one of `skip` (theme blocks) are left out — comparing
+// positions, a theme match like `[data-theme="dark"]` and the base `:root`
+// match on `:root[data-theme="dark"] {` resolve to the same block, and so does
+// a theme block nested in a base one.
+// A declaration is flagged `conditional` when it only applies under a condition:
+// its block sits in an `@media`/`@supports`/`@container` rule, or it's in a rule
+// nested in the block (`:root { @media (...) { --x: ... } }`, `:root { .dark & { ... } }`).
 function scanDeclarations(
   css: string,
   selectors: string[] | undefined,
@@ -222,10 +296,34 @@ function scanDeclarations(
   skip: Range[] = [],
   stripped = stripComments(css),
 ): void {
+  const conditional = conditionalRanges(stripped);
   forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart]) => {
-    if (skip.some(([s, e]) => bodyStart >= s && bodyStart < e)) return;
-    forEachProperty(block, onProperty, bodyStart);
+    const nested = nestedRanges(block);
+    forEachProperty(block, (name, value, position) => {
+      if (inRanges(skip, position)) return;
+      onProperty(name, value, position, inRanges(conditional, position) || inRanges(nested, position - bodyStart));
+    }, bodyStart);
   });
+}
+
+// Collects base values: the last declaration for a name wins, except that a
+// conditional one never replaces an unconditional one — the default value is
+// the one that applies when no condition does.
+function makeDeclarationCollector(): {
+  declarations: Map<string, string>;
+  conditional: Set<string>;
+  add: (name: string, value: string, isConditional: boolean) => boolean;
+} {
+  const declarations = new Map<string, string>();
+  const conditional = new Set<string>();
+  const add = (name: string, value: string, isConditional: boolean): boolean => {
+    if (isConditional && declarations.has(name) && !conditional.has(name)) return false;
+    declarations.set(name, value);
+    if (isConditional) conditional.add(name);
+    else conditional.delete(name);
+    return true;
+  };
+  return { declarations, conditional, add };
 }
 
 export function parseVarNames(css: string, selectors?: string[]): string[] {
@@ -235,10 +333,12 @@ export function parseVarNames(css: string, selectors?: string[]): string[] {
 }
 
 // Last declaration for a given name wins, matching the project's existing
-// "last one wins" convention for naming collisions.
+// "last one wins" convention for naming collisions — short of a conditional
+// one (in an `@media`/`@supports`/`@container` rule, or a nested rule), which
+// doesn't replace an unconditional one.
 export function parseVarDeclarations(css: string, selectors?: string[]): Map<string, string> {
-  const declarations = new Map<string, string>();
-  scanDeclarations(css, selectors, (name, value) => declarations.set(name, value));
+  const { declarations, add } = makeDeclarationCollector();
+  scanDeclarations(css, selectors, (name, value, _position, conditional) => add(name, value, conditional));
   return declarations;
 }
 
@@ -310,6 +410,11 @@ function makeDocReader(css: string, stripped: StrippedCss): (strippedPos: number
 export interface ThemedDeclarations {
   /** Base values, from `:root`/`@theme`/`selectors` blocks outside any theme block. */
   declarations: Map<string, string>;
+  /**
+   * Names whose base value is conditional: only declared inside an
+   * `@media`/`@supports`/`@container` rule, or a rule nested in a base block.
+   */
+  conditional: Set<string>;
   /** Per theme name, the values declared inside that theme's blocks. */
   themes: Map<string, Map<string, string>>;
   /** `/** ... *\/` doc comments placed directly before a declaration — from a base block, else from a theme block. */
@@ -319,8 +424,9 @@ export interface ThemedDeclarations {
 // Like parseVarDeclarations, but also collects values per theme. A theme is a
 // selector (`[data-theme="dark"]`, `.dark`) or an `@media` prelude
 // (`@media (prefers-color-scheme: dark)`, whose `:root`/`@theme` blocks are
-// read). Theme blocks are excluded from the base values, so a theme can't
-// overwrite the default value. Last declaration wins, per theme.
+// read — or its own declarations, when it's nested in a block). Theme blocks
+// are excluded from the base values, so a theme can't overwrite the default
+// value. Last declaration wins, per theme.
 export function parseThemedDeclarations(
   css: string,
   selectors: string[] | undefined,
@@ -335,16 +441,18 @@ export function parseThemedDeclarations(
   for (const [themeName, themeSelector] of Object.entries(themes)) {
     const values = new Map<string, string>();
     themeValues.set(themeName, values);
-    const collect = (block: string, offset: number) =>
-      forEachProperty(block, (name, value, position) => {
-        values.set(name, value);
-        const doc = docAt(position);
-        if (doc) themeDocs.set(name, doc);
-      }, offset);
+    const onProperty = (name: string, value: string, position: number) => {
+      values.set(name, value);
+      const doc = docAt(position);
+      if (doc) themeDocs.set(name, doc);
+    };
+    const collect = (block: string, offset: number) => forEachProperty(block, onProperty, offset);
     const selector = themeSelector.trim();
     if (/^@media\b/i.test(selector)) {
       forEachMediaBlock(stripped, selector, (mediaBlock, range) => {
         skip.push(range);
+        // Nested in a block (`:root { @media (...) { --x: ... } }`), it holds the declarations itself.
+        forEachOwnProperty(mediaBlock, onProperty, range[0]);
         forEachSelectorBlock(mediaBlock, BASE_SELECTORS, (block, [innerStart]) => collect(block, range[0] + innerStart));
       });
     } else {
@@ -354,17 +462,17 @@ export function parseThemedDeclarations(
       });
     }
   }
-  const declarations = new Map<string, string>();
+  const { declarations, conditional, add } = makeDeclarationCollector();
   const docs = new Map<string, VarDoc>();
-  scanDeclarations(css, selectors, (name, value, position) => {
-    declarations.set(name, value);
+  scanDeclarations(css, selectors, (name, value, position, isConditional) => {
+    if (!add(name, value, isConditional)) return;
     const doc = docAt(position);
     if (doc) docs.set(name, doc);
   }, skip, stripped);
   for (const [name, doc] of themeDocs) {
     if (!docs.has(name)) docs.set(name, doc);
   }
-  return { declarations, themes: themeValues, docs };
+  return { declarations, conditional, themes: themeValues, docs };
 }
 
 export interface PropertyRule {

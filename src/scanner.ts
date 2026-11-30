@@ -132,7 +132,9 @@ export function collectVarNames(scanned: ScannedCss): string[] {
 
 // Reads are run concurrently for speed, but merged sequentially in findFiles'
 // order, so a name declared in multiple files always resolves to the same
-// "last file wins" value regardless of I/O timing. Each
+// "last file wins" value regardless of I/O timing — short of a conditional
+// value (see parseThemedDeclarations), which doesn't replace an unconditional
+// one from an earlier file. Each
 // matched file is read exactly once and parsed for both declarations and
 // @property rules, so callers needing both never double up on file I/O.
 export async function scanCss(
@@ -155,12 +157,19 @@ export async function scanCss(
     }),
   );
   const declarations = new Map<string, string>();
+  const conditional = new Set<string>();
   const properties = new Map<string, PropertyRule>();
   const themeValues = new Map(Object.keys(themes).map((theme) => [theme, new Map<string, string>()]));
   const docs = new Map<string, VarDoc>();
   for (const result of perFile) {
     if (!result) continue;
-    for (const [name, value] of result.declarations) declarations.set(name, value);
+    for (const [name, value] of result.declarations) {
+      const isConditional = result.conditional.has(name);
+      if (isConditional && declarations.has(name) && !conditional.has(name)) continue;
+      declarations.set(name, value);
+      if (isConditional) conditional.add(name);
+      else conditional.delete(name);
+    }
     for (const [name, rule] of result.properties) properties.set(name, rule);
     for (const [name, doc] of result.docs) docs.set(name, doc);
     for (const [theme, values] of result.themes) {
