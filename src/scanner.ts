@@ -67,9 +67,15 @@ export function createFileMatcher(
   exclude?: string | string[],
   cwd: string = process.cwd(),
 ): (file: string) => boolean {
-  const compile = (globs: string | string[]) => picomatch(normalizePatterns(globs).map((p) => p.replace(/^\.\//, '')));
-  const include = compile(patterns);
-  const ignore = exclude ? compile(exclude) : () => false;
+  const compile = (globs: string[]) => picomatch(globs.map((p) => p.replace(/^\.\//, '')));
+  // A negated glob (`!vendor/**`) excludes, as in findFiles — picomatch would
+  // read it as "anything but vendor/**", matching every other file.
+  const normalized = normalizePatterns(patterns);
+  const include = compile(normalized.filter((p) => !p.startsWith('!')));
+  const ignore = compile([
+    ...(exclude ? normalizePatterns(exclude) : []),
+    ...normalized.filter((p) => p.startsWith('!')).map((p) => p.slice(1)),
+  ]);
   return (file) => {
     const absolute = resolve(cwd, file).replace(/\\/g, '/');
     const fromCwd = relative(cwd, absolute).replace(/\\/g, '/');
@@ -93,6 +99,8 @@ export interface WatchRoot {
 export function globWatchRoots(patterns: string | string[], cwd: string = process.cwd()): WatchRoot[] {
   const roots = new Map<string, number | undefined>();
   for (const pattern of normalizePatterns(patterns)) {
+    // A negated glob only excludes: there's nothing to watch for it.
+    if (pattern.startsWith('!')) continue;
     const { base, glob, isGlob } = picomatch.scan(pattern);
     // A plain file path: watch its directory, so the file is seen even when it's created later.
     const dir = resolve(cwd, isGlob ? base || '.' : dirname(pattern));
