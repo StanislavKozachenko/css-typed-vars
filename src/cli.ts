@@ -99,6 +99,15 @@ function suggest(value: string, candidates: readonly string[]): string {
   return editDistance(value, closest) <= 2 ? ` Did you mean ${closest}?` : '';
 }
 
+// ` Did you mean <x>?` for a naming convention written another way — in a
+// different case or with a `case` suffix (`camel`, `snake_case`, `PascalCase`,
+// `CONSTANT_CASE`) — or mistyped, or ''.
+function suggestNaming(value: string): string {
+  const bare = value.toLowerCase().replace(/[-_ ]?case$/, '');
+  const match = VALID_NAMINGS.find((naming) => naming.toLowerCase().replace(/case$/, '') === bare);
+  return match ? ` Did you mean ${match}?` : suggest(value, VALID_NAMINGS);
+}
+
 // Rejects unknown flags (with a suggestion for a likely typo) and stray
 // positional arguments — typically an unquoted glob the shell expanded into
 // several files, of which only the first would otherwise be used.
@@ -244,7 +253,7 @@ function validateModes(): void {
 function validateTarget({ options, tag }: Target, single: boolean): void {
   const { input, output, naming, group, prefix, prune, usage } = options;
   if (naming !== undefined && !VALID_NAMINGS.includes(naming)) {
-    throw new CliError(`${tag}: invalid --naming value "${naming}". Valid values: ${VALID_NAMINGS.join(', ')}`);
+    throw new CliError(`${tag}: invalid --naming value "${naming}".${suggestNaming(String(naming))} Valid values: ${VALID_NAMINGS.join(', ')}`);
   }
   if (lintRefsMode) {
     if (!input) throw new CliError(`${tag}: --lint-refs requires --input <glob> (or "input" in the config file).`);
