@@ -12,7 +12,7 @@ By default, variables are scanned from `:root {}` blocks (including attribute se
 
 When a variable is declared in several files, the last file read wins. Files are read in `input` order (a file matched by several globs counts at the last one), and within a glob a directory's files come before its subdirectories', alphabetically — so `styles/themes/dark.css` overrides `styles/tokens.css`.
 
-By default, a variable redeclared in another block (`:root[data-theme="dark"]`, or a `selectors` entry) simply overwrites its `@default` value — last one wins. A conditional declaration is the exception: one inside an `@media`, `@supports` or `@container` rule, or in a rule nested in the block (`:root { .compact & { --gap: 2px; } }`), doesn't replace an unconditional one, in the same file or another — it's only used when the variable has no other value. The `themes` option names those blocks instead, so each theme's value is kept separately:
+By default, a variable redeclared in another block (`:root[data-theme="dark"]`, or a `selectors` entry) simply overwrites its `@default` value — last one wins. A conditional declaration is the exception: one inside an `@media`, `@supports`, `@container` or `@starting-style` rule, or in a rule nested in the block (`:root { .compact & { --gap: 2px; } }`), doesn't replace an unconditional one, in the same file or another — it's only used when the variable has no other value. The `themes` option names those blocks instead, so each theme's value is kept separately:
 
 ```js
 // css-typed-vars.config.js
