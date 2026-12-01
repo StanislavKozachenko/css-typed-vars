@@ -123,6 +123,18 @@ describe('CLI with a single config', () => {
     expect(await readFile(join(cwd, 'vars.ts'), 'utf8')).toContain("COLOR_PRIMARY: 'var(--color-primary)'");
   });
 
+  it('warns when the input glob matches no files', async () => {
+    const files = { 'src/x.css': ':root { --a: 1; }' };
+    const run = await runCli(files, ['--input', 'scr/*.css', '--output', 'vars.ts']);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toContain('css-typed-vars: no files matched input "scr/*.css" (relative to ');
+    expect(run.stderr).not.toContain('no CSS custom properties found');
+
+    const lint = await runCli(files, ['--input', 'scr/*.css', '--lint-refs']);
+    expect(lint.status).toBe(0);
+    expect(lint.stderr).toContain('css-typed-vars: no files matched input "scr/*.css"');
+  });
+
   it('prints usage when input or output is missing', async () => {
     const { status, stderr } = await runCli({}, []);
     expect(status).toBe(1);
