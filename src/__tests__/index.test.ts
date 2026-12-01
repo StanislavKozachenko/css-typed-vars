@@ -350,6 +350,18 @@ describe('findUnusedVars', () => {
     expect(unused).toEqual(['--spacing-md']);
   });
 
+  it('reports nothing when cssVars is indexed with a computed key', async () => {
+    const { writeFile, mkdir } = await import('node:fs/promises');
+    const input = join(dir, 'unused-dynamic.css');
+    const srcDir = join(dir, 'unused-src-dynamic');
+    await mkdir(srcDir, { recursive: true });
+    await writeFile(input, ':root { --color-primary: red; --spacing-md: 8px; }');
+    await writeFile(join(srcDir, 'app.ts'), 'const get = (key: CssVarName) => cssVars[key];');
+
+    expect(await findUnusedVars({ input, usage: `${srcDir}/*.ts` })).toEqual([]);
+    expect(await findUnusedVars({ input, usage: `${srcDir}/*.ts`, group: true })).toEqual([]);
+  });
+
   it('returns an empty array when everything is used', async () => {
     const { writeFile, mkdir } = await import('node:fs/promises');
     const input = join(dir, 'unused-none.css');
