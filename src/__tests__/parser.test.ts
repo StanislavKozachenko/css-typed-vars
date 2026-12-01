@@ -553,6 +553,16 @@ describe('conditional declarations', () => {
     expect(parseVarDeclarations(css)).toEqual(new Map([['--bg', 'white']]));
   });
 
+  it('keeps the unconditional value over one in an @starting-style rule', () => {
+    const css = `
+      :root { --opacity: 1; --scale: 1; @starting-style { --scale: 0.9; } }
+      @starting-style { :root { --opacity: 0; --offset: 8px; } }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {});
+    expect(parsed.declarations).toEqual(new Map([['--opacity', '1'], ['--scale', '1'], ['--offset', '8px']]));
+    expect(parsed.conditional).toEqual(new Set(['--offset']));
+  });
+
   it('keeps the unconditional value over one in a nested rule', () => {
     const css = `:root {
       --bg: white;
