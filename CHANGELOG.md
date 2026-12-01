@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.15.0] - 2026-12-01
+
+### Added
+
+- warn when an input, usage or refsSource glob matches no files
+
+### Fixed
+
+- keep every variable when cssVars is used as a whole
+- keep the default value over one from an @starting-style rule
+
+### Changed
+
+- mention the warning for a glob that matches no files
+- note that using cssVars as a whole keeps every variable
+- list @starting-style among the conditional rules
+
+---
+
+
 ## [0.14.0] - 2026-11-30
 
 ### Added
