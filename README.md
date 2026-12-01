@@ -157,6 +157,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 `--prune`/`--prune-check` scan your source files for `cssVars.<key>` (dot access), `cssVars['<key>']`/`cssVars["<key>"]` (bracket access) or `const { <key> } = cssVars` (destructuring) usage — optional chaining (`cssVars?.<key>`) included — and compare that against the generated keys. This is a textual scan, not a full parser, so it has limitations worth knowing:
 
 - Destructuring is read one level deep — `const { colorPrimary, gap: g } = cssVars`, or `const { primary } = cssVars.color` with `--group` — but not a nested pattern (`{ color: { primary } }`), a `...rest` element or a destructured function parameter.
+- When the object is used as a whole — indexed with a computed key (`cssVars[key]`), spread (`{ ...cssVars }`) or enumerated (`Object.keys(cssVars)`, `Object.values`, `Object.entries`) — any variable may be in use, so nothing is pruned or reported. The same goes for one group with `--group`: `cssVars.color[shade]` keeps the whole `color` group.
 - A renamed import (`import { cssVars as vars } from './cssVars'`) is followed within the file that declares it, but not a re-export under another name or an assignment (`const v = cssVars`).
 - A match inside a comment or string still counts as "used".
 
