@@ -431,6 +431,60 @@ describe('scanUsage through destructuring and optional chaining', () => {
   });
 });
 
+describe('scanUsage of the object as a whole', () => {
+  let dir: string;
+  const whole = async (name: string, text: string) => {
+    await writeFile(join(dir, name), text);
+    return (await scanUsage(`${dir}/${name}`)).whole;
+  };
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-whole-'));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('flags a computed access', async () => {
+    expect(await whole('computed.ts', 'const a = cssVars[key];')).toBe(true);
+    expect(await whole('optional.ts', 'const a = cssVars?.[key];')).toBe(true);
+    expect(await whole('template.ts', 'const a = cssVars[`color${name}`];')).toBe(true);
+  });
+
+  it('flags a spread or an enumeration', async () => {
+    expect(await whole('spread.ts', 'const all = { ...cssVars, extra };')).toBe(true);
+    expect(await whole('keys.ts', 'for (const key of Object.keys(cssVars)) {}')).toBe(true);
+    expect(await whole('values.ts', 'Object.values( cssVars ).map(String);')).toBe(true);
+    expect(await whole('entries.ts', 'Object.entries(cssVars);')).toBe(true);
+  });
+
+  it('follows a renamed import', async () => {
+    const importAs = "import { cssVars as vars } from './cssVars';\n";
+    expect(await whole('alias-computed.ts', `${importAs}const a = vars[key];`)).toBe(true);
+    expect(await whole('alias-spread.ts', `${importAs}const all = { ...vars };`)).toBe(true);
+    expect(await whole('alias-property.ts', `${importAs}const a = theme.vars[key];`)).toBe(false);
+  });
+
+  it("doesn't flag a literal access, an import, a declaration or a type", async () => {
+    expect(await whole('literal.ts', [
+      "import { cssVars } from './cssVars';",
+      "const a = cssVars.gap + cssVars['color-primary'] + cssVars[`radius`];",
+      'const { shadow, ...rest } = cssVars;',
+      'type Value = typeof cssVars[keyof typeof cssVars];',
+    ].join('\n'))).toBe(false);
+    expect(await whole('generated.ts', 'export const cssVars = {\n  gap: \'var(--gap)\',\n} as const;\n\nexport type CssVarName = keyof typeof cssVars;\n')).toBe(false);
+  });
+
+  it('reads a dynamic access to a group as the whole group', async () => {
+    await writeFile(join(dir, 'group.ts'), 'const a = cssVars.color[name];\nconst b = cssVars.space[`size${n}`];\nconst c = Object.keys(cssVars.font);');
+    const usage = await scanUsage(`${dir}/group.ts`);
+    expect(usage.whole).toBe(false);
+    expect([...usage.wholeKeys].sort()).toEqual(['color', 'font', 'space']);
+    expect([...usage.paths]).toEqual([]);
+  });
+});
+
 describe('globWatchRoots', () => {
   const cwd = join(tmpdir(), 'project', 'app');
 
