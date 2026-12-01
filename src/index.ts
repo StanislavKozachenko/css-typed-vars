@@ -102,7 +102,8 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
   const scanned = await scanCss(options.input, options.exclude, options.selectors, options.themes);
   const { declarations, properties } = scanned;
   let names = collectVarNames(scanned);
-  if (names.length === 0) {
+  // With no file to read, scanCss has already said so.
+  if (names.length === 0 && scanned.files.length > 0) {
     console.warn('css-typed-vars: no CSS custom properties found.');
   }
   warnOnCollisions(names, options.prefix, options.naming);
