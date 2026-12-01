@@ -255,11 +255,11 @@ function forEachOwnProperty(
 }
 
 // The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
-// `@container`) in comment-stripped css, nested ones included.
+// `@container`, `@starting-style`) in comment-stripped css, nested ones included.
 function conditionalRanges(stripped: string): Range[] {
   const masked = maskQuotedContent(stripped);
   const ranges: Range[] = [];
-  const openRegex = /@(?:media|supports|container)\b[^{;]*\{/gi;
+  const openRegex = /@(?:media|supports|container|starting-style)\b[^{;]*\{/gi;
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(masked))) {
     const start = match.index + match[0].length;
@@ -302,7 +302,7 @@ const BASE_SELECTORS = [':root', '@theme'];
 // match on `:root[data-theme="dark"] {` resolve to the same block, and so does
 // a theme block nested in a base one.
 // A declaration is flagged `conditional` when it only applies under a condition:
-// its block sits in an `@media`/`@supports`/`@container` rule, or it's in a rule
+// its block sits in an `@media`/`@supports`/`@container`/`@starting-style` rule, or it's in a rule
 // nested in the block (`:root { @media (...) { --x: ... } }`, `:root { .dark & { ... } }`).
 function scanDeclarations(
   css: string,
@@ -349,7 +349,7 @@ export function parseVarNames(css: string, selectors?: string[]): string[] {
 
 // Last declaration for a given name wins, matching the project's existing
 // "last one wins" convention for naming collisions — short of a conditional
-// one (in an `@media`/`@supports`/`@container` rule, or a nested rule), which
+// one (in an `@media`/`@supports`/`@container`/`@starting-style` rule, or a nested rule), which
 // doesn't replace an unconditional one.
 export function parseVarDeclarations(css: string, selectors?: string[]): Map<string, string> {
   const { declarations, add } = makeDeclarationCollector();
@@ -427,7 +427,7 @@ export interface ThemedDeclarations {
   declarations: Map<string, string>;
   /**
    * Names whose base value is conditional: only declared inside an
-   * `@media`/`@supports`/`@container` rule, or a rule nested in a base block.
+   * `@media`/`@supports`/`@container`/`@starting-style` rule, or a rule nested in a base block.
    */
   conditional: Set<string>;
   /** Per theme name, the values declared inside that theme's blocks. */
