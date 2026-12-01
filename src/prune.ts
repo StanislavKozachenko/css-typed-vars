@@ -16,7 +16,10 @@ interface KeyOptions {
 // A flat key counts as used on any access to it. A grouped leaf counts as used
 // when accessed directly (`cssVars.color.primary`) or when its whole group is
 // referenced (`cssVars.color`), since the group object may be used as a whole.
+// The same goes for the object itself: once it's indexed with a computed key,
+// spread or enumerated, every variable counts as used.
 function isUsed(name: string, usage: CssVarsUsage, options: KeyOptions): boolean {
+  if (usage.whole) return true;
   const [key, leaf] = computeKeyPath(name, options.prefix, options.naming, options.group);
   if (leaf === undefined) return usage.keys.has(key);
   return usage.wholeKeys.has(key) || usage.paths.has(`${key}\0${leaf}`);

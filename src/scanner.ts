@@ -222,9 +222,10 @@ function rootPattern(text: string): RegExp {
     for (const [, alias] of specifiers.matchAll(ALIAS_RE)) aliases.add(alias);
   }
   if (aliases.size === 0) return ROOT_RE;
-  // An alias must stand on its own: not part of a longer name, nor a property (`obj.vars`).
+  // An alias must stand on its own: not part of a longer name, nor a property
+  // (`obj.vars`) — a spread (`...vars`) isn't one.
   const names = [...aliases].map((alias) => alias.replace(/\$/g, '\\$')).join('|');
-  return new RegExp(`${ROOT_RE.source}|(?<![\\w$.])(?:${names})(?![\\w$])`, 'g');
+  return new RegExp(`${ROOT_RE.source}|(?<![\\w$]|(?<!\\.\\.)\\.)(?:${names})(?![\\w$])`, 'g');
 }
 
 // `.key`, `['key']`, or either through optional chaining (`?.key`, `?.['key']`).
@@ -233,7 +234,27 @@ const ACCESS_RE = /\s*(?:\??\.\s*([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[\s*(['"`])((?:
 function readAccess(text: string, from: number): { key: string; end: number } | null {
   ACCESS_RE.lastIndex = from;
   const match = ACCESS_RE.exec(text);
-  return match ? { key: match[1] ?? match[3], end: ACCESS_RE.lastIndex } : null;
+  if (!match) return null;
+  // A template literal with an interpolation (`cssVars[\`color${name}\`]`) names no single key.
+  if (match[2] === '`' && match[3].includes('${')) return null;
+  return { key: match[1] ?? match[3], end: ACCESS_RE.lastIndex };
+}
+
+// A computed access, which names no single key: `[key]`, `?.[key]`.
+const COMPUTED_RE = /\s*(?:\?\.\s*)?\[/y;
+// What makes the object after it enumerated: a spread (`...cssVars`) or
+// `Object.keys(`/`Object.values(`/`Object.entries(`.
+const ENUMERATED_RE = /(?:\.\.\.|\bObject\s*\.\s*(?:keys|values|entries)\s*\(\s*)$/;
+// `typeof cssVars[K]` is a type, not a use.
+const TYPE_QUERY_RE = /\btypeof\s+$/;
+
+// Whether the object at `[start, end)` is used in a way that can reach any of
+// its keys: indexed with something other than a literal, spread or enumerated.
+function isWholeUse(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 40), start);
+  if (ENUMERATED_RE.test(before)) return true;
+  COMPUTED_RE.lastIndex = end;
+  return COMPUTED_RE.test(text) && !TYPE_QUERY_RE.test(before);
 }
 
 export interface CssVarsUsage {
@@ -243,6 +264,11 @@ export interface CssVarsUsage {
   wholeKeys: Set<string>;
   /** Second-level accesses (`cssVars.<key>.<leaf>`), as `[key, leaf]` joined with `\0`. */
   paths: Set<string>;
+  /**
+   * Whether the object is used as a whole somewhere — `cssVars[key]`,
+   * `Object.keys(cssVars)`, `{ ...cssVars }` — so that any key may be in use.
+   */
+  whole: boolean;
   /** Every source file the globs matched, absolute. */
   files: string[];
 }
@@ -281,6 +307,7 @@ function extractUsage(text: string, into: CssVarsUsage): void {
     // From one of its groups (`const { a } = cssVars.color`): like `cssVars.color.a`.
     const destructured = second ? [] : readPatternKeys(text, root.index);
     if (!first) {
+      if (destructured.length === 0 && isWholeUse(text, root.index, root.index + root[0].length)) into.whole = true;
       for (const key of destructured) {
         into.keys.add(key);
         into.wholeKeys.add(key);
@@ -299,7 +326,7 @@ function extractUsage(text: string, into: CssVarsUsage): void {
 // `prune`/`pruneCheck` unused-variable features.
 export async function scanUsage(patterns: string | string[], exclude?: string | string[]): Promise<CssVarsUsage> {
   const files = await findFiles(patterns, exclude);
-  const usage: CssVarsUsage = { keys: new Set(), wholeKeys: new Set(), paths: new Set(), files };
+  const usage: CssVarsUsage = { keys: new Set(), wholeKeys: new Set(), paths: new Set(), whole: false, files };
   const texts = await Promise.all(
     files.map(async (file) => {
       try {
