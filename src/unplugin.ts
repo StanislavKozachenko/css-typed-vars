@@ -110,7 +110,7 @@ export default createUnplugin((options: Options, meta) => {
   // Sorts the scanned names, warns on key collisions, and applies pruning.
   const resolveNames = async (scanned: ScannedCss): Promise<ResolvedNames> => {
     const names = collectVarNames(scanned);
-    warnOnCollisions(names, options.prefix, options.naming);
+    warnOnCollisions(names, options.prefix, options.naming, options.group);
     return applyPrune(names);
   };
 

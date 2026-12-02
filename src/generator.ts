@@ -115,9 +115,31 @@ export function findKeyCollisions(
   return byKey;
 }
 
-export function warnOnCollisions(varNames: string[], prefix?: string, naming?: NamingConvention): void {
-  for (const [key, vars] of findKeyCollisions(varNames, prefix, naming)) {
-    console.warn(`css-typed-vars: multiple CSS variables map to the same key "${key}" (${vars.join(', ')}) — only the last one will be kept.`);
+// Warns about every variable that won't make it into the generated object:
+// those sharing a key with a later one and, in grouped output, a standalone
+// one (`--color`) whose key is also a group's (`--color-primary`).
+export function warnOnCollisions(varNames: string[], prefix?: string, naming?: NamingConvention, group?: boolean): void {
+  if (!group) {
+    for (const [key, vars] of findKeyCollisions(varNames, prefix, naming)) {
+      console.warn(`css-typed-vars: multiple CSS variables map to the same key "${key}" (${vars.join(', ')}) — only the last one will be kept.`);
+    }
+    return;
+  }
+  const byPath = new Map<string, string[]>();
+  const groups = new Map<string, string[]>();
+  for (const name of varNames) {
+    const path = computeKeyPath(name, undefined, naming, true);
+    const key = path.join('.');
+    byPath.set(key, [...(byPath.get(key) ?? []), name]);
+    if (path.length > 1) groups.set(path[0], [...(groups.get(path[0]) ?? []), name]);
+  }
+  for (const [key, vars] of byPath) {
+    const members = groups.get(key);
+    if (members) {
+      console.warn(`css-typed-vars: ${vars.join(', ')} is left out: its key "${key}" is the group of ${members.join(', ')}.`);
+    } else if (vars.length > 1) {
+      console.warn(`css-typed-vars: multiple CSS variables map to the same key "${key}" (${vars.join(', ')}) — only the last one will be kept.`);
+    }
   }
 }
 
