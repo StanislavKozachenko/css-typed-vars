@@ -12,7 +12,7 @@ export type { NamingConvention, GeneratorOptions } from './generator.js';
 
 export interface GenerateOptions {
   input: string | string[];
-  /** `.ts`, `.js`/`.mjs`/`.cjs` (plus a `.d.ts`), or `.json` for a W3C design tokens (DTCG) file. */
+  /** `.ts`, `.js`/`.mjs`/`.cjs` (plus a `.d.ts`), `.d.ts` for the declarations alone, or `.json` for a W3C design tokens (DTCG) file. */
   output: string;
   exclude?: string | string[];
   prefix?: string;
@@ -135,6 +135,12 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
 
   if (/\.json$/i.test(options.output)) {
     return { outPath, content: generateTokens(names, generatorOptions) };
+  }
+
+  // A declaration file can't hold the object itself, only its type — what's
+  // written next to a JS output.
+  if (/\.d\.[mc]?ts$/i.test(options.output)) {
+    return { outPath, content: generateDeclaration(names, generatorOptions) };
   }
 
   const jsExtMatch = /\.(m|c)?js$/i.exec(options.output);
