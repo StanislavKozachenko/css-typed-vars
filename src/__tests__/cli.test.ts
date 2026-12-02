@@ -135,6 +135,37 @@ describe('CLI with a single config', () => {
     expect(lint.stderr).toContain('css-typed-vars: no files matched input "scr/*.css"');
   });
 
+  it('refuses an output that is one of the input files, leaving it as it was', async () => {
+    const files = { 'src/a.css': ':root { --a: 1; }', 'src/b.css': ':root { --b: 2; }' };
+    for (const mode of [[], ['--check']]) {
+      const { cwd, status, stderr } = await runCli(files, ['--input', 'src/*.css', '--output', './src/b.css', ...mode]);
+      expect(status).toBe(1);
+      expect(stderr.trim()).toBe('css-typed-vars: the output "./src/b.css" is one of the input files — generating would overwrite it.');
+      expect(await readFile(join(cwd, 'src/b.css'), 'utf8')).toBe(':root { --b: 2; }');
+    }
+  });
+
+  it("reports an output path that can't be written in one line", async () => {
+    const files = { 'x.css': ':root { --a: 1; }', 'out/keep.txt': '', 'types/vars.d.ts/keep.txt': '' };
+    const directory = await runCli(files, ['--input', 'x.css', '--output', 'out']);
+    expect(directory.status).toBe(1);
+    expect(directory.stderr.trim()).toMatch(/^css-typed-vars: cannot write ".*out": it is a directory\.$/);
+
+    const underFile = await runCli(files, ['--input', 'x.css', '--output', 'x.css/vars.ts']);
+    expect(underFile.status).toBe(1);
+    expect(underFile.stderr.trim()).toMatch(/^css-typed-vars: cannot write ".*vars\.ts": .+\.$/);
+
+    const declaration = await runCli(files, ['--input', 'x.css', '--output', 'types/vars.js']);
+    expect(declaration.status).toBe(1);
+    expect(declaration.stderr.trim()).toMatch(/^css-typed-vars: cannot write ".*vars\.d\.ts": it is a directory\.$/);
+  });
+
+  it('creates the directories of the output path', async () => {
+    const { cwd, status } = await runCli({ 'x.css': ':root { --a: 1; }' }, ['--input', 'x.css', '--output', 'src/generated/vars.ts']);
+    expect(status).toBe(0);
+    expect(await readFile(join(cwd, 'src/generated/vars.ts'), 'utf8')).toContain("a: 'var(--a)'");
+  });
+
   it('prints usage when input or output is missing', async () => {
     const { status, stderr } = await runCli({}, []);
     expect(status).toBe(1);
