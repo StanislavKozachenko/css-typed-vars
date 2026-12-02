@@ -337,6 +337,18 @@ describe('generate', () => {
   });
 });
 
+describe('generate with an output among the input files', () => {
+  it('rejects without writing, for generate and checkGenerated', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'self.css');
+    await writeFile(input, ':root { --a: 1; }');
+
+    await expect(generate({ input: `${dir}/self.*`, output: input })).rejects.toThrow('is one of the input files');
+    await expect(checkGenerated({ input, output: input })).rejects.toThrow('is one of the input files');
+    expect(await readFile(input, 'utf8')).toBe(':root { --a: 1; }');
+  });
+});
+
 describe('a glob that matches no files', () => {
   const messages = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.map(([message]) => String(message));
 
