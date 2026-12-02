@@ -494,6 +494,8 @@ import { parseVarNames, parseVarDeclarations, parsePropertyRules, parseThemedDec
 
 By default, variables are scanned from `:root {}` blocks (including attribute selectors like `:root[data-theme="dark"]`) and Tailwind CSS v4's `@theme {}` blocks. Use the `selectors` option to also pick up variables from other selectors such as `.dark` or `[data-theme="dark"]`.
 
+Names aren't limited to ASCII: `--café` becomes `cssVars.café`, and a name that doesn't make an identifier gets a quoted key (`--🎨` → `cssVars['🎨']`). A name written with an escape is read as the name it stands for (`--\31 0` is `--10`); one that can't be written without the escape (`--a\:b`) is skipped with a warning.
+
 ## Theme values
 
 When a variable is declared in several files, the last file read wins. Files are read in `input` order (a file matched by several globs counts at the last one), and within a glob a directory's files come before its subdirectories', alphabetically — so `styles/themes/dark.css` overrides `styles/tokens.css`.
