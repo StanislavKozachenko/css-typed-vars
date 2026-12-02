@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.16.0] - 2026-12-02
+
+### Added
+
+- warn when --group leaves a variable out
+- read custom properties with non-ASCII or escaped names
+
+### Fixed
+
+- write declarations, not code, to a .d.ts output
+- don't read a block or declaration inside a string or url()
+- refuse an output that is one of the input files
+- report an output path that can't be written in one line
+
+### Changed
+
+- mention the warning for a variable left out by --group
+- describe non-ASCII and escaped names
+- list .d.ts among the output formats
+- note that the output can't be one of the input files
+
+---
+
+
 ## [0.15.0] - 2026-12-01
 
 ### Added
