@@ -349,6 +349,25 @@ describe('generate with an output among the input files', () => {
   });
 });
 
+describe('generate with a .d.ts output', () => {
+  it('writes the declarations alone, the same as next to a JS output', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'dts-output.css');
+    await writeFile(input, ":root { --color-primary: red; } @property --mode { syntax: 'light | dark'; inherits: true; initial-value: light; } :root { --mode: dark; }");
+
+    await generate({ input, output: join(dir, 'dts-js', 'vars.js'), helpers: true });
+    const next = await readFile(join(dir, 'dts-js', 'vars.d.ts'), 'utf8');
+    for (const name of ['vars.d.ts', 'vars.d.mts', 'vars.d.cts']) {
+      const output = join(dir, 'dts-only', name);
+      await generate({ input, output, helpers: true });
+      expect(await readFile(output, 'utf8')).toBe(next);
+      expect(await checkGenerated({ input, output, helpers: true })).toBe(true);
+    }
+    expect(next).toContain('export declare const cssVars: {');
+    expect(next).not.toContain('as const');
+  });
+});
+
 describe('a glob that matches no files', () => {
   const messages = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.map(([message]) => String(message));
 
