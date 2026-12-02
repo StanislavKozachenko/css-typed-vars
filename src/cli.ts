@@ -7,6 +7,7 @@ import { createFileMatcher, globWatchRoots } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
+import { OutputError } from './write.js';
 
 const args = process.argv.slice(2).flatMap((arg) => {
   const match = /^(--[\w-]+)=(.*)$/.exec(arg);
@@ -130,6 +131,9 @@ function validateArgs(): void {
 
 // Thrown for a usage error: printed as-is, then the CLI exits 1.
 class CliError extends Error {}
+
+// A usage error or an unusable output path explains itself: print the message, not a stack trace.
+const report = (err: unknown): void => console.error(err instanceof CliError || err instanceof OutputError ? err.message : err);
 
 // Looked up in the working directory, first match wins. A `.ts`/`.mts` config
 // needs a Node.js version that strips types natively (22.18+, or 23.6+).
@@ -349,7 +353,7 @@ function watchTarget(target: Target): void {
       return;
     }
     running = true;
-    await run(target).catch(console.error);
+    await run(target).catch(report);
     running = false;
     if (pending) {
       pending = false;
@@ -422,6 +426,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(err instanceof CliError ? err.message : err);
+  report(err);
   process.exit(1);
 });
