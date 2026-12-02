@@ -40,7 +40,7 @@
     "./schema.json": "./schema.json"
   },
   "bin": {
-    "css-typed-vars": "./dist/cli.js"
+    "css-typed-vars": "dist/cli.js"
   },
   "license": "MIT",
   "engines": {
@@ -49,7 +49,7 @@
   "homepage": "https://github.com/StanislavKozachenko/css-typed-vars#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/StanislavKozachenko/css-typed-vars.git"
+    "url": "git+https://github.com/StanislavKozachenko/css-typed-vars.git"
   },
   "keywords": [
     "css",
