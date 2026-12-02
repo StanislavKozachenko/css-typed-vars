@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { writeOutput } from './write.js';
+import { writeOutput, OutputError } from './write.js';
 import { scanCss, scanUsage, collectVarNames, scanReferences, type FileReference } from './scanner.js';
 import { generateCode, generateJs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
 import { assertPruneCompatible, partitionUnused } from './prune.js';
@@ -100,6 +100,11 @@ interface ComputedOutput {
 async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput> {
   assertPruneCompatible(options);
   const scanned = await scanCss(options.input, options.exclude, options.selectors, options.themes);
+  const outPath = resolve(options.output);
+  // Generating would replace a stylesheet with code, losing it.
+  if (scanned.files.some((file) => resolve(file) === outPath)) {
+    throw new OutputError(`css-typed-vars: the output "${options.output}" is one of the input files — generating would overwrite it.`);
+  }
   const { declarations, properties } = scanned;
   let names = collectVarNames(scanned);
   // With no file to read, scanCss has already said so.
@@ -117,7 +122,6 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
     names = used;
   }
 
-  const outPath = resolve(options.output);
   const generatorOptions: GeneratorOptions = {
     prefix: options.prefix,
     naming: options.naming,
