@@ -542,6 +542,52 @@ el.style.setProperty('--e', '1px');`;
   });
 });
 
+describe('blocks and declarations inside a string or url()', () => {
+  const css = `
+    :root { --real: 1; }
+    .a { content: ":root { --in-string: 1; }"; }
+    .b { content: '@theme { --in-single: 1; }'; }
+    .c { background: url(:root{--in-url:1}); }
+    .d { background: url(data:image/svg+xml,<style>:root { --in-data-url: 1 }</style>); }
+    .e { content: "[data-theme=\\"dark\\"] { --in-theme-string: 1; }"; }
+    .f { content: "@media (prefers-color-scheme: dark) { :root { --in-media-string: 1; } }"; }
+    .g { content: "@property --in-property-string { syntax: '*'; inherits: false }"; }
+    :root { --after: 2; background: url(x.png?{--in-own-url:1}); --last: 3; }
+  `;
+
+  it('are not read as base declarations', () => {
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--real', '1'], ['--after', '2'], ['--last', '3']]));
+    expect(parseVarNames(css, ['.x'])).toEqual(['--real', '--after', '--last']);
+  });
+
+  it('are not read as theme values or @property rules', () => {
+    const parsed = parseThemedDeclarations(css, undefined, {
+      dark: '[data-theme="dark"]',
+      os: '@media (prefers-color-scheme: dark)',
+    });
+    expect(parsed.themes).toEqual(new Map([['dark', new Map()], ['os', new Map()]]));
+    expect(parsePropertyRules(css)).toEqual(new Map());
+  });
+
+  it('still reads a quoted selector, a quoted @media prelude and string or url() values', () => {
+    const themed = `
+      :root { --icon: url(data:image/svg+xml;utf8,<svg/>); --quote: "{"; --bg: white; }
+      [data-theme="dark"] { --bg: black; }
+      [data-theme="dusk"] { --bg: gray; }
+      @media (min-width: 40rem) and (prefers-color-scheme: dark) { :root { --bg: navy; } }
+    `;
+    const parsed = parseThemedDeclarations(themed, undefined, {
+      dark: '[data-theme="dark"]',
+      wide: '@media (min-width: 40rem) and (prefers-color-scheme: dark)',
+    });
+    expect(parsed.declarations).toEqual(new Map([
+      ['--icon', 'url(data:image/svg+xml;utf8,<svg/>)'], ['--quote', '"{"'], ['--bg', 'white'],
+    ]));
+    expect(parsed.themes.get('dark')).toEqual(new Map([['--bg', 'black']]));
+    expect(parsed.themes.get('wide')).toEqual(new Map([['--bg', 'navy']]));
+  });
+});
+
 describe('conditional declarations', () => {
   it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
     const css = `
