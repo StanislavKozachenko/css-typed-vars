@@ -225,6 +225,63 @@ describe('generateCode', () => {
   });
 });
 
+describe('non-ASCII names', () => {
+  const names = ['--café-au-lait', '--цвет-фона', '--🎨', '--🎨-dark'];
+
+  it('keeps an identifier key bare and quotes any other', () => {
+    const result = generateCode(names);
+    expect(result).toContain("  caféAuLait: 'var(--café-au-lait)',");
+    expect(result).toContain("  цветФона: 'var(--цвет-фона)',");
+    expect(result).toContain("  '🎨': 'var(--🎨)',");
+    expect(result).toContain("  '🎨Dark': 'var(--🎨-dark)',");
+  });
+
+  it('applies every naming convention', () => {
+    expect(generateCode(names, { naming: 'snake' })).toContain("  цвет_фона: 'var(--цвет-фона)',");
+    expect(generateCode(names, { naming: 'constant' })).toContain("  CAFÉ_AU_LAIT: 'var(--café-au-lait)',");
+    expect(generateCode(names, { naming: 'pascal' })).toContain("  ЦветФона: 'var(--цвет-фона)',");
+    expect(generateCode(names, { naming: 'kebab' })).toContain("  '🎨-dark': 'var(--🎨-dark)',");
+  });
+
+  it('quotes a group key and a declaration key the same way', () => {
+    expect(generateCode(['--🎨-dark', '--café-noir'], { group: true })).toContain("  '🎨': {\n    dark: 'var(--🎨-dark)',\n  },\n  café: {\n    noir: 'var(--café-noir)',\n  },");
+    expect(generateDeclaration(names)).toContain("  '🎨': 'var(--🎨)';");
+    expect(generateJs(names)).toContain("  '🎨': 'var(--🎨)',");
+  });
+
+  it('emits an enum type only for a name that makes a type name', () => {
+    const properties = new Map<string, PropertyRule>([
+      ['--café', { syntax: "'a | b'" }],
+      ['--🎨', { syntax: "'a | b'" }],
+    ]);
+    const result = generateCode(['--café', '--🎨'], { properties });
+    expect(result).toContain("export type CaféSyntax = 'a' | 'b';");
+    expect(result).not.toContain('🎨Syntax');
+  });
+
+  it('resolves an alias to a non-ASCII token', () => {
+    const declarations = new Map([['--🎨', 'red'], ['--accent', 'var(--🎨)']]);
+    expect(JSON.parse(generateTokens(['--accent', '--🎨'], { declarations })).accent.$value).toBe('{🎨}');
+  });
+
+  it('type-checks, with the helpers', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-typed-vars-unicode-'));
+    try {
+      writeFileSync(join(dir, 'vars.ts'), generateCode(names, { helpers: true }));
+      writeFileSync(join(dir, 'use.ts'), [
+        "import { cssVars, varName, type CssVarName } from './vars';",
+        "export const a: 'var(--café-au-lait)' = cssVars.caféAuLait;",
+        "export const b: '--🎨' = varName(cssVars['🎨']);",
+        "export const c: CssVarName = '🎨Dark';",
+      ].join('\n'));
+      const program = ts.createProgram([join(dir, 'use.ts')], { strict: true, noEmit: true, types: [], target: ts.ScriptTarget.ES2020, lib: ['lib.es2020.d.ts', 'lib.dom.d.ts'] });
+      expect(ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  }, TYPE_CHECK_TIMEOUT);
+});
+
 describe('naming validation', () => {
   it('throws for an unsupported naming value', () => {
     expect(() => generateCode(['--color-primary'], undefined, 'PascalCase' as never)).toThrow(

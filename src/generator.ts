@@ -1,4 +1,4 @@
-import type { PropertyRule, VarDoc } from './parser.js';
+import { NAME, type PropertyRule, type VarDoc } from './parser.js';
 
 export type NamingConvention = 'camelCase' | 'snake' | 'kebab' | 'constant' | 'pascal';
 
@@ -11,8 +11,8 @@ function convertCase(value: string, naming: NamingConvention): string {
   if (naming === 'kebab') return value;
   if (naming === 'snake') return value.replace(/-+/g, '_');
   if (naming === 'constant') return value.replace(/-+/g, '_').toUpperCase();
-  if (naming === 'pascal') return value.replace(/(^|-+)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase()).replace(/-/g, '');
-  return value.replace(/-+([a-z0-9])/g, (_, c: string) => c.toUpperCase()).replace(/-/g, '');
+  if (naming === 'pascal') return value.replace(/(^|-+)([\p{L}\p{N}])/gu, (_, __, c: string) => c.toUpperCase()).replace(/-/g, '');
+  return value.replace(/-+([\p{L}\p{N}])/gu, (_, c: string) => c.toUpperCase()).replace(/-/g, '');
 }
 
 function toKeyFragment(fragment: string, naming: NamingConvention = 'camelCase'): string {
@@ -66,9 +66,13 @@ function applyPrefix(key: string, prefix: string | undefined, naming: NamingConv
   return normalizedPrefix + key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+const IDENTIFIER_RE = /^[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*$/u;
+
+// A key is written bare when it's an identifier, and quoted otherwise: a kebab
+// one, or one from a name with characters an identifier can't have (`--🎨`).
 function formatKey(key: string, naming: NamingConvention = 'camelCase'): string {
   if (naming === 'kebab') return `'${key}'`;
-  return key;
+  return IDENTIFIER_RE.test(key) ? key : `'${escapeSingleQuoted(key)}'`;
 }
 
 // The unquoted object key a CSS var name would get in flat (non-grouped) output —
@@ -250,7 +254,8 @@ function buildSyntaxTypes(
   const byName = new Map<string, string[]>();
   for (const name of varNames) {
     const values = parseEnumSyntax(properties.get(name)?.syntax ?? '');
-    if (values) byName.set(syntaxTypeName(name), values);
+    // No type for a name that doesn't make an identifier (`--🎨`).
+    if (values && IDENTIFIER_RE.test(syntaxTypeName(name))) byName.set(syntaxTypeName(name), values);
   }
   return [...byName].map(([name, values]) => ({ name, values }));
 }
@@ -487,7 +492,7 @@ const TOKEN_TYPES: Record<string, string> = {
   '<time>': 'duration',
 };
 
-const VAR_REF_RE = /^var\(\s*(--[\w-]+)\s*\)$/;
+const VAR_REF_RE = new RegExp(`^var\\(\\s*(${NAME})\\s*\\)$`);
 
 interface DesignToken {
   $value: string;

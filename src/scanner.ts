@@ -173,7 +173,11 @@ export async function scanCss(
         console.warn(`css-typed-vars: skipping "${file}": ${(err as Error).message}`);
         return null;
       }
-      return { ...parseThemedDeclarations(css, selectors, themes), properties: parsePropertyRules(css) };
+      const parsed = parseThemedDeclarations(css, selectors, themes);
+      for (const name of parsed.skipped) {
+        console.warn(`css-typed-vars: skipping "${name}" in "${file}": a name that needs an escape isn't supported.`);
+      }
+      return { ...parsed, properties: parsePropertyRules(css) };
     }),
   );
   const declarations = new Map<string, string>();
@@ -241,7 +245,7 @@ function rootPattern(text: string): RegExp {
 }
 
 // `.key`, `['key']`, or either through optional chaining (`?.key`, `?.['key']`).
-const ACCESS_RE = /\s*(?:\??\.\s*([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[\s*(['"`])((?:(?!\2).)*)\2\s*\])/y;
+const ACCESS_RE = /\s*(?:\??\.\s*([\p{ID_Start}_$][\p{ID_Continue}$]*)|(?:\?\.\s*)?\[\s*(['"`])((?:(?!\2).)*)\2\s*\])/uy;
 
 function readAccess(text: string, from: number): { key: string; end: number } | null {
   ACCESS_RE.lastIndex = from;
@@ -286,7 +290,7 @@ export interface CssVarsUsage {
 }
 
 // One property of an object pattern: `key`, `key: alias`, `key = fallback` or `'quoted-key': alias`.
-const PATTERN_KEY_RE = /^\s*(?:([A-Za-z_$][\w$]*)|(['"`])((?:(?!\2).)*)\2)\s*(?:[:=]|$)/;
+const PATTERN_KEY_RE = /^\s*(?:([\p{ID_Start}_$][\p{ID_Continue}$]*)|(['"`])((?:(?!\2).)*)\2)\s*(?:[:=]|$)/u;
 
 // The keys of the object pattern that the expression starting at `at` is
 // assigned to: `a` and `b` for the `cssVars` of `const { a, b: alias } = cssVars`.

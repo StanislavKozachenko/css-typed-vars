@@ -206,22 +206,51 @@ type OnProperty = (name: string, value: string, position: number, conditional: b
 // `!important` flags the declaration; it isn't part of the variable's value.
 const IMPORTANT = /\s*!\s*important$/i;
 
+// The characters of a custom property name: letters, digits, `_`, `-` and
+// anything outside ASCII (`--café`, `--цвет-фона`).
+const NAME_CHAR = String.raw`[\w\u0080-\uffff-]`;
+/** A custom property name, as a regex source. */
+export const NAME = `--${NAME_CHAR}+`;
+// A name as it may be written in a declaration, escapes included: `\31 0`
+// (a code point), `\:` (the character itself).
+const WRITTEN_NAME = String.raw`--(?:${NAME_CHAR}|\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[^\n0-9a-fA-F]))+`;
+const PLAIN_NAME = new RegExp(`^${NAME}$`);
+
+// The name an escaped one stands for (`--\31 0` is `--10`), or null when it
+// can't be written without the escape (`--a\:b`) — which `var(...)` in the
+// generated code, and the helpers reading the name back from it, would need.
+function unescapeName(written: string): string | null {
+  if (!written.includes('\\')) return written;
+  const name = written.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|([^]))/g, (_, hex: string | undefined, char: string) => {
+    if (hex === undefined) return char;
+    const code = parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
+  });
+  return PLAIN_NAME.test(name) ? name : null;
+}
+
 // A custom-property name where a declaration can start: at the start of the
 // text, or after a `{`, `;` or `}`. Anything else before it makes it selector
 // text — the `--active:` of a nested `&--active:hover {`, or of `.btn--active:focus {`.
-const DECLARATION_NAME = /(?<=(?:^|[{;}])\s*)--[\w-]+(?=\s*:)/g;
+const DECLARATION_NAME = new RegExp(`(?<=(?:^|[{;}])\\s*)${WRITTEN_NAME}(?=\\s*:)`, 'g');
 
 // Calls onProperty for each custom-property declaration in block, with its
-// position in the enclosing text (`offset` is where the block starts).
+// position in the enclosing text (`offset` is where the block starts). A name
+// that can only be written with an escape is left out, and added to `skipped`.
 function forEachProperty(
   block: string,
   onProperty: (name: string, value: string, position: number) => void,
   offset = 0,
+  skipped?: Set<string>,
 ): void {
   const masked = maskInert(block);
   for (const prop of masked.matchAll(DECLARATION_NAME)) {
-    const name = prop[0];
-    const colonIndex = block.indexOf(':', prop.index + name.length);
+    const name = unescapeName(prop[0]);
+    if (name === null) {
+      skipped?.add(prop[0]);
+      continue;
+    }
+    const colonIndex = block.indexOf(':', prop.index + prop[0].length);
     onProperty(name, extractValue(block, colonIndex + 1).replace(IMPORTANT, ''), offset + prop.index);
   }
 }
@@ -234,7 +263,7 @@ const inRanges = (ranges: Range[], position: number) => ranges.some(([start, end
 function nestedRanges(block: string): Range[] {
   const masked = maskInert(block);
   const ranges: Range[] = [];
-  const statement = /\s*(--[\w-]+\s*:)?/y;
+  const statement = new RegExp(`\\s*(${WRITTEN_NAME}\\s*:)?`, 'y');
   let i = 0;
   while (i < block.length) {
     statement.lastIndex = i;
@@ -271,11 +300,12 @@ function forEachOwnProperty(
   block: string,
   onProperty: (name: string, value: string, position: number) => void,
   offset = 0,
+  skipped?: Set<string>,
 ): void {
   const nested = nestedRanges(block);
   forEachProperty(block, (name, value, position) => {
     if (!inRanges(nested, position - offset)) onProperty(name, value, position);
-  }, offset);
+  }, offset, skipped);
 }
 
 // The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
@@ -342,6 +372,7 @@ function scanDeclarations(
   onProperty: OnProperty,
   skip: Range[] = [],
   stripped = stripComments(css),
+  skipped?: Set<string>,
 ): void {
   const conditional = conditionalRanges(stripped);
   forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart]) => {
@@ -349,7 +380,7 @@ function scanDeclarations(
     forEachProperty(block, (name, value, position) => {
       if (inRanges(skip, position)) return;
       onProperty(name, value, position, inRanges(conditional, position) || inRanges(nested, position - bodyStart));
-    }, bodyStart);
+    }, bodyStart, skipped);
   });
 }
 
@@ -467,6 +498,12 @@ export interface ThemedDeclarations {
   themes: Map<string, Map<string, string>>;
   /** `/** ... *\/` doc comments placed directly before a declaration — from a base block, else from a theme block. */
   docs: Map<string, VarDoc>;
+  /**
+   * Declared names left out because they can only be written with an escape
+   * (`--a\:b`), as written. One that stands for a plain name (`--\31 0` for
+   * `--10`) is read as that name instead.
+   */
+  skipped: string[];
 }
 
 // Like parseVarDeclarations, but also collects values per theme. A theme is a
@@ -486,6 +523,7 @@ export function parseThemedDeclarations(
   const themeDocs = new Map<string, VarDoc>();
   const themeValues = new Map<string, Map<string, string>>();
   const skip: Range[] = [];
+  const skipped = new Set<string>();
   for (const [themeName, themeSelector] of Object.entries(themes)) {
     const values = new Map<string, string>();
     themeValues.set(themeName, values);
@@ -494,13 +532,13 @@ export function parseThemedDeclarations(
       const doc = docAt(position);
       if (doc) themeDocs.set(name, doc);
     };
-    const collect = (block: string, offset: number) => forEachProperty(block, onProperty, offset);
+    const collect = (block: string, offset: number) => forEachProperty(block, onProperty, offset, skipped);
     const selector = themeSelector.trim();
     if (/^@media\b/i.test(selector)) {
       forEachMediaBlock(stripped, selector, (mediaBlock, range) => {
         skip.push(range);
         // Nested in a block (`:root { @media (...) { --x: ... } }`), it holds the declarations itself.
-        forEachOwnProperty(mediaBlock, onProperty, range[0]);
+        forEachOwnProperty(mediaBlock, onProperty, range[0], skipped);
         forEachSelectorBlock(mediaBlock, BASE_SELECTORS, (block, [innerStart]) => collect(block, range[0] + innerStart));
       });
     } else {
@@ -516,11 +554,11 @@ export function parseThemedDeclarations(
     if (!add(name, value, isConditional)) return;
     const doc = docAt(position);
     if (doc) docs.set(name, doc);
-  }, skip, stripped);
+  }, skip, stripped, skipped);
   for (const [name, doc] of themeDocs) {
     if (!docs.has(name)) docs.set(name, doc);
   }
-  return { declarations, conditional, themes: themeValues, docs };
+  return { declarations, conditional, themes: themeValues, docs, skipped: [...skipped] };
 }
 
 export interface PropertyRule {
@@ -542,7 +580,7 @@ export function parsePropertyRules(css: string): Map<string, PropertyRule> {
   const stripped = stripComments(css);
   const rules = new Map<string, PropertyRule>();
   const maskedCss = maskInert(stripped);
-  const openRegex = /@property\s+(--[\w-]+)\s*\{/g;
+  const openRegex = new RegExp(`@property\\s+(${NAME})\\s*\\{`, 'g');
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(maskedCss))) {
     const name = match[1];
@@ -587,7 +625,7 @@ export interface VarReference {
 // `var(--name)` or `var(--name, ...)`. The name has to be complete — followed
 // by `)` or `,`: one cut short by an interpolation (SCSS `var(--color-#{$name})`,
 // Less `var(--size-@{n})`) names no single variable, and isn't a reference.
-const CSS_REF_RE = /\bvar\(\s*(--[\w-]+)\s*(?:(,)|\))/gi;
+const CSS_REF_RE = new RegExp(`\\bvar\\(\\s*(${NAME})\\s*(?:(,)|\\))`, 'gi');
 
 // Every `var(--name)` reference in css, outside comments and quoted strings.
 export function parseVarReferences(css: string): VarReference[] {
@@ -608,7 +646,7 @@ export function parseVarReferences(css: string): VarReference[] {
 // `var(--name)` — or Tailwind v4's `bg-(--name)` / `bg-(color:--name)` shorthand.
 // As in CSS, a name cut short isn't a reference: `var(--color-${name})` in a
 // template literal, or `'var(--size-' + n + ')'`.
-const SOURCE_REF_RE = /\bvar\(\s*(--[\w-]+)\s*(?:(,)|\))|(?<=[\w-]-)\((?:[\w-]+:)?(--[\w-]+)\)/g;
+const SOURCE_REF_RE = new RegExp(`\\bvar\\(\\s*(${NAME})\\s*(?:(,)|\\))|(?<=[\\w-]-)\\((?:[\\w-]+:)?(${NAME})\\)`, 'g');
 
 // Every `var(--name)` reference in a source file (TS/JSX, Vue, HTML, ...), and
 // every Tailwind `bg-(--name)` shorthand. Textual, unlike parseVarReferences:
@@ -631,15 +669,21 @@ export function parseSourceVarReferences(text: string): VarReference[] {
   return refs;
 }
 
+const SOURCE_DECLARED_RE = new RegExp(`(?<!${NAME_CHAR})(${NAME})['"\`]?\\s*:`, 'g');
+const SET_PROPERTY_RE = new RegExp(`\\bsetProperty\\(\\s*['"\`](${NAME})['"\`]`, 'g');
+
 // Custom properties a source file sets itself: as an object key (`'--gap': 4`,
 // `{ "--gap": ... }`), in a `style` attribute (`style="--gap: 4px"`), or with
 // `setProperty('--gap', ...)`. Textual, like parseSourceVarReferences.
 export function parseSourceDeclaredNames(text: string): Set<string> {
   const names = new Set<string>();
-  for (const match of text.matchAll(/(?<![\w-])(--[\w-]+)['"`]?\s*:/g)) names.add(match[1]);
-  for (const match of text.matchAll(/\bsetProperty\(\s*['"`](--[\w-]+)['"`]/g)) names.add(match[1]);
+  for (const match of text.matchAll(SOURCE_DECLARED_RE)) names.add(match[1]);
+  for (const match of text.matchAll(SET_PROPERTY_RE)) names.add(match[1]);
   return names;
 }
+
+const CSS_DECLARED_RE = new RegExp(`(?<!${NAME_CHAR}|&)(${WRITTEN_NAME})\\s*:`, 'g');
+const PROPERTY_NAME_RE = new RegExp(`@property\\s+(${NAME})`, 'g');
 
 // Every custom property name declared anywhere in css — in any block, not just
 // the scanned selectors — plus every `@property`-registered name.
@@ -648,7 +692,7 @@ export function parseDeclaredNames(css: string): Set<string> {
   const names = new Set<string>();
   // Lenient about what precedes a name (`@apply [--gap:4px]` counts), short of
   // selector text: `.btn--active:hover`, or a nested `&--active:hover`.
-  for (const match of masked.matchAll(/(?<![\w&-])(--[\w-]+)\s*:/g)) names.add(match[1]);
-  for (const match of masked.matchAll(/@property\s+(--[\w-]+)/g)) names.add(match[1]);
+  for (const match of masked.matchAll(CSS_DECLARED_RE)) names.add(unescapeName(match[1]) ?? match[1]);
+  for (const match of masked.matchAll(PROPERTY_NAME_RE)) names.add(match[1]);
   return names;
 }

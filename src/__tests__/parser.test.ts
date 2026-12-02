@@ -588,6 +588,45 @@ describe('blocks and declarations inside a string or url()', () => {
   });
 });
 
+describe('non-ASCII and escaped names', () => {
+  const css = `
+    :root {
+      --café: brown;
+      --цвет-фона: red;
+      --🎨: var(--café);
+      --\\31 0: ten;
+      --caf\\e9 -au-lait: beige;
+      --a\\:b: skipped;
+      --ok: 1;
+    }
+    [data-theme="dark"] { --café: black; --x\\.y: skipped; }
+    @property --🎨 { syntax: '<color>'; inherits: true; initial-value: red; }
+  `;
+
+  it('reads non-ASCII names, and escaped ones that stand for a plain name', () => {
+    expect(parseVarDeclarations(css)).toEqual(new Map([
+      ['--café', 'brown'], ['--цвет-фона', 'red'], ['--🎨', 'var(--café)'], ['--10', 'ten'], ['--café-au-lait', 'beige'], ['--ok', '1'],
+    ]));
+    expect([...parsePropertyRules(css).keys()]).toEqual(['--🎨']);
+  });
+
+  it('reports the names that need an escape as skipped, as written', () => {
+    const parsed = parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark"]' });
+    expect(parsed.skipped.sort()).toEqual(['--a\\:b', '--x\\.y']);
+    expect(parsed.themes.get('dark')).toEqual(new Map([['--café', 'black']]));
+    expect(parseThemedDeclarations(':root { --a: 1; }', undefined, {}).skipped).toEqual([]);
+  });
+
+  it('finds their references and declarations for --lint-refs', () => {
+    expect(parseVarReferences('.a { color: var(--café) var(--цвет, red); }').map((ref) => [ref.name, ref.hasFallback])).toEqual([
+      ['--café', false], ['--цвет', true],
+    ]);
+    expect([...parseDeclaredNames('.a { --café: 1; --\\31 0: 2; }')]).toEqual(['--café', '--10']);
+    expect(parseSourceVarReferences("const a = 'var(--café)'; const b = 'bg-(--🎨)';").map((ref) => ref.name)).toEqual(['--café', '--🎨']);
+    expect([...parseSourceDeclaredNames("el.style.setProperty('--café', x); const s = { '--🎨': 1 };")].sort()).toEqual(['--café', '--🎨']);
+  });
+});
+
 describe('conditional declarations', () => {
   it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
     const css = `

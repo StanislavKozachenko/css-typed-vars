@@ -485,6 +485,36 @@ describe('scanUsage of the object as a whole', () => {
   });
 });
 
+describe('non-ASCII and escaped names', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-unicode-'));
+    await writeFile(join(dir, 'a.css'), ':root { --café: brown; --a\\:b: 1; --\\31 0: ten; }');
+    await writeFile(join(dir, 'a.ts'), "const a = cssVars.café;\nconst b = cssVars?.цвет.фона;\nconst { ключ, 'kebab-é': c } = cssVars;\nconst d = cssVars['🎨'];");
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('scans them, warning about a name that needs an escape', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { declarations } = await scanCss(`${dir}/a.css`);
+    const warnings = warn.mock.calls.map(([message]) => String(message));
+    warn.mockRestore();
+
+    expect(declarations).toEqual(new Map([['--café', 'brown'], ['--10', 'ten']]));
+    expect(warnings).toEqual([expect.stringMatching(/^css-typed-vars: skipping "--a\\:b" in ".*a\.css": a name that needs an escape isn't supported\.$/)]);
+  });
+
+  it('reads a non-ASCII key in dot access and destructuring', async () => {
+    const { keys, paths } = await scanUsage(`${dir}/a.ts`);
+    expect([...keys].sort()).toEqual(['café', 'kebab-é', 'ключ', 'цвет', '🎨'].sort());
+    expect([...paths]).toEqual([['цвет', 'фона'].join(String.fromCharCode(0))]);
+  });
+});
+
 describe('globWatchRoots', () => {
   const cwd = join(tmpdir(), 'project', 'app');
 
