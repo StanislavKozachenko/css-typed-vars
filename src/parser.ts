@@ -88,14 +88,17 @@ function stripCommentsWithMap(text: string): StrippedCss {
   return { text: result, removed, comments };
 }
 
-function extractBlock(text: string, start: number): string {
+// The body of the block opened just before `start`, up to its closing brace.
+// Braces are counted in `masked` (text with its inert parts masked, see
+// maskInert) when given, so one in a string or a `url()` doesn't count.
+function extractBlock(text: string, start: number, masked = text): string {
   let depth = 1;
   let quote: string | null = null;
   let i = start;
   for (; i < text.length && depth > 0; i++) {
-    const char = text[i];
+    const char = masked[i];
     if (quote) {
-      const step = stepQuote(text, i, quote);
+      const step = stepQuote(masked, i, quote);
       if (step.closed) quote = null;
       i += step.consumed - 1;
     } else if (char === '"' || char === "'") {
@@ -131,6 +134,27 @@ function maskQuotedContent(text: string): string {
     result += char;
   }
   return result;
+}
+
+// Like maskQuotedContent, also masking the content of an unquoted `url(...)`:
+// the parts of a stylesheet that are data, where a `{`, a `:root` or a `--name:`
+// means nothing. Positions are kept.
+function maskInert(text: string): string {
+  const masked = maskQuotedContent(text);
+  let result = '';
+  let last = 0;
+  for (const match of masked.matchAll(/\burl\(/gi)) {
+    const start = match.index + match[0].length;
+    if (start < last) continue;
+    let end = start;
+    for (let depth = 1; end < masked.length; end++) {
+      if (masked[end] === '(') depth++;
+      else if (masked[end] === ')' && --depth === 0) break;
+    }
+    result += masked.slice(last, start) + ' '.repeat(end - start);
+    last = end;
+  }
+  return result + masked.slice(last);
 }
 
 const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
@@ -194,7 +218,7 @@ function forEachProperty(
   onProperty: (name: string, value: string, position: number) => void,
   offset = 0,
 ): void {
-  const masked = maskQuotedContent(block);
+  const masked = maskInert(block);
   for (const prop of masked.matchAll(DECLARATION_NAME)) {
     const name = prop[0];
     const colonIndex = block.indexOf(':', prop.index + name.length);
@@ -208,7 +232,7 @@ const inRanges = (ranges: Range[], position: number) => ranges.some(([start, end
 // `@media (...) { ... }` — as opposed to its own declarations. A brace in a
 // custom property's value (`--json: { "a": 1 }`) doesn't open one.
 function nestedRanges(block: string): Range[] {
-  const masked = maskQuotedContent(block);
+  const masked = maskInert(block);
   const ranges: Range[] = [];
   const statement = /\s*(--[\w-]+\s*:)?/y;
   let i = 0;
@@ -232,7 +256,7 @@ function nestedRanges(block: string): Range[] {
       else if (depth === 0 && (char === ';' || char === '{' || char === '}')) break;
     }
     if (masked[i] === '{') {
-      const body = extractBlock(block, i + 1);
+      const body = extractBlock(block, i + 1, masked);
       ranges.push([i + 1, i + 1 + body.length]);
       i += body.length + 1;
     }
@@ -257,13 +281,13 @@ function forEachOwnProperty(
 // The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
 // `@container`, `@starting-style`) in comment-stripped css, nested ones included.
 function conditionalRanges(stripped: string): Range[] {
-  const masked = maskQuotedContent(stripped);
+  const masked = maskInert(stripped);
   const ranges: Range[] = [];
   const openRegex = /@(?:media|supports|container|starting-style)\b[^{;]*\{/gi;
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(masked))) {
     const start = match.index + match[0].length;
-    ranges.push([start, start + extractBlock(stripped, start).length]);
+    ranges.push([start, start + extractBlock(stripped, start, masked).length]);
   }
   return ranges;
 }
@@ -276,13 +300,21 @@ function forEachSelectorBlock(
   selectors: string[],
   onBlock: (block: string, range: Range) => void,
 ): void {
+  // A selector inside a string or a `url()` opens no block: it's looked up in
+  // the masked text, in its own masked form (`[data-theme="    "]`), and then
+  // compared as written.
+  const masked = maskInert(stripped);
   for (const sel of selectors) {
-    const escaped = sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = maskInert(sel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const openRegex = new RegExp(`${escaped}(?![\\w-])[^{]*\\{`, 'g');
     let match: RegExpExecArray | null;
-    while ((match = openRegex.exec(stripped))) {
+    while ((match = openRegex.exec(masked))) {
+      if (!stripped.startsWith(sel, match.index)) {
+        openRegex.lastIndex = match.index + 1;
+        continue;
+      }
       const start = match.index + match[0].length;
-      const block = extractBlock(stripped, start);
+      const block = extractBlock(stripped, start, masked);
       const end = start + block.length + 1;
       onBlock(block, [start, end]);
       openRegex.lastIndex = end;
@@ -363,13 +395,14 @@ const normalizePrelude = (prelude: string) => prelude.replace(/\s+/g, '').toLowe
 // (ignoring whitespace and case), calling onBlock with its body and range.
 function forEachMediaBlock(stripped: string, media: string, onBlock: (block: string, range: Range) => void): void {
   const wanted = normalizePrelude(media.replace(/^@media/i, ''));
-  const openRegex = /@media([^{;]*)\{/gi;
+  const masked = maskInert(stripped);
+  const openRegex = /@media[^{;]*\{/gi;
   let match: RegExpExecArray | null;
-  while ((match = openRegex.exec(stripped))) {
+  while ((match = openRegex.exec(masked))) {
     const start = match.index + match[0].length;
-    const block = extractBlock(stripped, start);
+    const block = extractBlock(stripped, start, masked);
     const end = start + block.length + 1;
-    if (normalizePrelude(match[1]) === wanted) {
+    if (normalizePrelude(stripped.slice(match.index + '@media'.length, start - 1)) === wanted) {
       onBlock(block, [start, end]);
       openRegex.lastIndex = end;
     } else {
@@ -508,12 +541,13 @@ const PROPERTY_DESCRIPTORS = [
 export function parsePropertyRules(css: string): Map<string, PropertyRule> {
   const stripped = stripComments(css);
   const rules = new Map<string, PropertyRule>();
+  const maskedCss = maskInert(stripped);
   const openRegex = /@property\s+(--[\w-]+)\s*\{/g;
   let match: RegExpExecArray | null;
-  while ((match = openRegex.exec(stripped))) {
+  while ((match = openRegex.exec(maskedCss))) {
     const name = match[1];
     const start = match.index + match[0].length;
-    const block = extractBlock(stripped, start);
+    const block = extractBlock(stripped, start, maskedCss);
     const masked = maskQuotedContent(block);
     const rule: PropertyRule = {};
     for (const [descriptor, key] of PROPERTY_DESCRIPTORS) {
