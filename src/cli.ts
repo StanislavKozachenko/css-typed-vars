@@ -58,7 +58,7 @@ Options can also be set in css-typed-vars.config.{js,mjs,cjs,ts,mts,json}; flags
 Options:
   --config <file>         Config file to use instead of looking one up
   --input <glob>          CSS files to scan (repeatable)
-  --output <file>         .ts, .js/.mjs/.cjs (plus a .d.ts), or .json (design tokens)
+  --output <file>         .ts, .js/.mjs/.cjs (plus a .d.ts), .d.ts, or .json (design tokens)
   --exclude <glob>        Files to skip (repeatable)
   --prefix <prefix>       Prefix every generated key
   --naming <convention>   camelCase (default), snake, kebab, constant or pascal
