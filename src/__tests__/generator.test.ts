@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { generateCode, generateDeclaration, generateJs, generateTokens, findKeyCollisions, computeKey, computeKeyPath } from '../generator.js';
+import { generateCode, generateDeclaration, generateJs, generateTokens, findKeyCollisions, warnOnCollisions, computeKey, computeKeyPath } from '../generator.js';
 import type { PropertyRule } from '../parser.js';
 
 // Compiling with the TypeScript API takes seconds on a busy or slow machine.
@@ -490,6 +490,37 @@ describe('grouped output (group: true)', () => {
     expect(result).toContain('  };');
     expect(result).toContain("  radius: 'var(--radius)';");
     expect(result).not.toContain('CssVarName');
+  });
+});
+
+describe('warnOnCollisions', () => {
+  const warnings = (...args: Parameters<typeof warnOnCollisions>): string[] => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    warnOnCollisions(...args);
+    const messages = warn.mock.calls.map(([message]) => String(message));
+    warn.mockRestore();
+    return messages;
+  };
+
+  it('reports flat keys shared by several variables', () => {
+    expect(warnings(['--my--var', '--my-var', '--other'])).toEqual([
+      'css-typed-vars: multiple CSS variables map to the same key "myVar" (--my--var, --my-var) — only the last one will be kept.',
+    ]);
+  });
+
+  it('reports a standalone variable left out for a group, in grouped output', () => {
+    expect(warnings(['--color', '--color-primary', '--color-primary-dark', '--radius'], undefined, undefined, true)).toEqual([
+      'css-typed-vars: --color is left out: its key "color" is the group of --color-primary, --color-primary-dark.',
+    ]);
+    expect(generateCode(['--color', '--color-primary'], { group: true })).not.toContain("'var(--color)'");
+  });
+
+  it('reports grouped keys shared by several variables, and only those', () => {
+    // Flat, --my--var and --my-var share "myVar"; grouped, they're my.Var and my.var.
+    expect(warnings(['--my--var', '--my-var'], undefined, undefined, true)).toEqual([]);
+    expect(warnings(['--my-var-a', '--my-var--a'], undefined, 'snake', true)).toEqual([
+      'css-typed-vars: multiple CSS variables map to the same key "my.var_a" (--my-var-a, --my-var--a) — only the last one will be kept.',
+    ]);
   });
 });
 
