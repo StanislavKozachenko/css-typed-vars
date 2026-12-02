@@ -162,7 +162,7 @@ export const cssVars = {
 
 Notes:
 - A variable with no hyphen in its name (e.g. `--radius`) has nothing to group by and stays top-level.
-- If a standalone variable's key collides with a group (e.g. both `--color` and `--color-primary` exist), the group wins and the standalone entry is dropped.
+- If a standalone variable's key collides with a group (e.g. both `--color` and `--color-primary` exist), the group wins and the standalone entry is dropped, with a warning.
 - `group` can't be combined with `prefix`.
 - The `CssVarName` type export is omitted in grouped mode, since `keyof typeof cssVars` would only cover group/top-level names, not individual variables.
 
