@@ -130,8 +130,13 @@ export function warnOnCollisions(varNames: string[], prefix?: string, naming?: N
   for (const name of varNames) {
     const path = computeKeyPath(name, undefined, naming, true);
     const key = path.join('.');
-    byPath.set(key, [...(byPath.get(key) ?? []), name]);
-    if (path.length > 1) groups.set(path[0], [...(groups.get(path[0]) ?? []), name]);
+    const collect = (lists: Map<string, string[]>, at: string): void => {
+      const list = lists.get(at);
+      if (list) list.push(name);
+      else lists.set(at, [name]);
+    };
+    collect(byPath, key);
+    if (path.length > 1) collect(groups, path[0]);
   }
   for (const [key, vars] of byPath) {
     const members = groups.get(key);
