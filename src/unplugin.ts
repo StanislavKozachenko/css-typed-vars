@@ -45,19 +45,25 @@ const RESOLVED_ID = '\0css-typed-vars/vars';
 // __dirname is injected by tsup (shims: true) for ESM; native in CJS
 declare const __dirname: string;
 
-function getDtsPath(options: Options): string | null {
-  if (options.dts === false) return null;
+// Where the declarations go: the file `dts` names, or by default the types of
+// `css-typed-vars/vars` in this package — one file for an ES module importer
+// and one for a CommonJS one, as the package's `exports` map them.
+function getDtsPaths(options: Options): string[] {
+  if (options.dts === false) return [];
   return options.dts
-    ? resolve(process.cwd(), options.dts)
-    : join(__dirname, 'generated.d.ts');
+    ? [resolve(process.cwd(), options.dts)]
+    : [join(__dirname, 'generated.d.ts'), join(__dirname, 'generated.d.cts')];
 }
 
 // The files to write for a scan: the declaration file (unless `dts: false`)
 // and, when `tokens` is set, the design tokens JSON.
 function outputFiles(options: Options, names: string[], generatorOptions: GeneratorOptions): Array<[path: string, content: string]> {
   const files: Array<[string, string]> = [];
-  const dtsPath = getDtsPath(options);
-  if (dtsPath) files.push([dtsPath, generateDeclaration(names, generatorOptions)]);
+  const dtsPaths = getDtsPaths(options);
+  if (dtsPaths.length > 0) {
+    const declaration = generateDeclaration(names, generatorOptions);
+    for (const path of dtsPaths) files.push([path, declaration]);
+  }
   if (options.tokens) files.push([resolve(process.cwd(), options.tokens), generateTokens(names, generatorOptions)]);
   return files;
 }
@@ -164,7 +170,7 @@ export default createUnplugin((options: Options, meta) => {
         // which a `usage` glob may well match (a `.d.ts` under `src/`).
         const isInput = createFileMatcher(options.input, options.exclude);
         const isUsage = options.prune ? createFileMatcher(options.usage!, options.usageExclude) : () => false;
-        const outputs = new Set([getDtsPath(options), options.tokens && resolve(process.cwd(), options.tokens)]
+        const outputs = new Set([...getDtsPaths(options), options.tokens && resolve(process.cwd(), options.tokens)]
           .filter((path): path is string => !!path)
           .map((path) => resolve(path)));
         const handle = (file: string) => {
