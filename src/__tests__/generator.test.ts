@@ -981,3 +981,18 @@ describe('@property syntax support', () => {
     expect(result).toContain("export type ColorPrimarySyntax = 'light' | 'dark' | 'system';");
   });
 });
+
+describe('warnOnCollisions with a very large group', () => {
+  // Copying the group's list for every member is quadratic: seconds for this input.
+  it('takes time in proportion to the number of variables', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const names = Array.from({ length: 60000 }, (_, i) => `--size-${i}`);
+    const start = performance.now();
+    warnOnCollisions([...names, '--size'], undefined, undefined, true);
+    const elapsed = performance.now() - start;
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('--size is left out: its key "size" is the group of --size-0, --size-1,');
+    warn.mockRestore();
+    expect(elapsed).toBeLessThan(2000);
+  });
+});
