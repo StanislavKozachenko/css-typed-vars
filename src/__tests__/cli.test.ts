@@ -265,6 +265,43 @@ describe('CLI with a single config', () => {
     expect(stderr).toContain('css-typed-vars: failed to load config "css-typed-vars.config.mjs"');
   });
 
+  it('rejects a config that is not an object, or an option of the wrong type', async () => {
+    const run = (config: unknown) => runCli({
+      'css-typed-vars.config.json': JSON.stringify(config),
+      'x.css': ':root { --a: 1; }',
+    }, []);
+    const cases: Array<[config: unknown, message: string]> = [
+      ['x.css', 'css-typed-vars: the config file must export an object of options, or an array of them.'],
+      [[null], 'css-typed-vars [target 1]: the config file must export an object of options, or an array of them.'],
+      [{ input: 5, output: 'vars.ts' }, 'css-typed-vars: "input" in the config file must be a string or an array of strings.'],
+      [{ input: 'x.css', output: 5 }, 'css-typed-vars: "output" in the config file must be a string.'],
+      [{ input: 'x.css', output: 'vars.ts', prefix: 5 }, 'css-typed-vars: "prefix" in the config file must be a string.'],
+      [{ input: 'x.css', output: 'vars.ts', selectors: '.dark' }, 'css-typed-vars: "selectors" in the config file must be an array of strings.'],
+      [{ input: 'x.css', output: 'vars.ts', themes: 'dark' }, 'css-typed-vars: "themes" in the config file must be an object of theme name to selector.'],
+      [{ input: 'x.css', output: 'vars.ts', group: 'yes' }, 'css-typed-vars: "group" in the config file must be true or false.'],
+      [[{ input: 'x.css', output: 'a.ts' }, { input: ['x.css', 1], output: 'b.ts' }], 'css-typed-vars [target 2]: "input" in the config file must be a string or an array of strings.'],
+    ];
+    for (const [config, message] of cases) {
+      const { status, stderr } = await run(config);
+      expect(status).toBe(1);
+      expect(stderr.trim()).toBe(message);
+    }
+  });
+
+  it('accepts every option in its documented type', async () => {
+    const { status, stderr } = await runCli({
+      'css-typed-vars.config.json': JSON.stringify({
+        $schema: './node_modules/css-typed-vars/schema.json',
+        input: ['x.css'], output: 'vars.ts', exclude: 'y.css', prefix: 'app', naming: 'snake', selectors: ['.dark'],
+        themes: { dark: '.dark' }, group: false, prune: false, usage: ['src/**/*.ts'], usageExclude: 'src/vars.ts',
+        helpers: true, refsIgnore: ['--tw-*'], refsSource: 'src/**/*.ts',
+      }),
+      'x.css': ':root { --a: 1; }',
+    }, []);
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+  });
+
   it('runs --prune-check without --output', async () => {
     const { cwd, status, stderr } = await runCli({
       'x.css': ':root { --u: 1; --v: 2; }',
