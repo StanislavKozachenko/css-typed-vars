@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import plugin, { type Options } from '../unplugin.js';
 
 let dir: string;
@@ -47,6 +48,17 @@ describe('plugin buildStart', () => {
 });
 
 describe('plugin buildStart with unchanged output', () => {
+  it('writes the types of css-typed-vars/vars for both module kinds by default', async () => {
+    // Next to the plugin's own file, which is `dist` once built.
+    const files = ['generated.d.ts', 'generated.d.cts'].map((name) => fileURLToPath(new URL(`../${name}`, import.meta.url)));
+    try {
+      await buildStart({ input: join(dir, '*.css').replace(/\\/g, '/') });
+      for (const file of files) expect(await readFile(file, 'utf8')).toContain("colorPrimary: 'var(--color-primary)'");
+    } finally {
+      for (const file of files) await rm(file, { force: true });
+    }
+  });
+
   it('leaves an up-to-date dts file untouched', async () => {
     const { stat, utimes } = await import('node:fs/promises');
     const dts = join(dir, 'same', 'vars.d.ts');
@@ -96,5 +108,23 @@ describe('plugin watch files', () => {
     await hooks.buildStart.call(ctx);
     await hooks.load.call(ctx, '\0css-typed-vars/vars');
     expect(ctx.watched).toEqual([]);
+  });
+});
+
+describe('package.json exports', () => {
+  it('gives every entry its own types for import and for require', async () => {
+    const pkg = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as {
+      exports: Record<string, string | Record<'import' | 'require', { types: string; default: string }>>;
+    };
+    for (const [entry, target] of Object.entries(pkg.exports)) {
+      if (typeof target === 'string') continue;
+      expect(Object.keys(target), entry).toEqual(['import', 'require']);
+      expect(Object.keys(target.import), entry).toEqual(['types', 'default']);
+      expect(Object.keys(target.require), entry).toEqual(['types', 'default']);
+      expect(target.import.types, entry).toMatch(/\.d\.ts$/);
+      expect(target.import.default, entry).toMatch(/\.js$/);
+      expect(target.require.types, entry).toBe(target.import.types.replace(/\.d\.ts$/, '.d.cts'));
+      expect(target.require.default, entry).toBe(target.import.default.replace(/\.js$/, '.cjs'));
+    }
   });
 });
