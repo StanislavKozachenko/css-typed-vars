@@ -1,3 +1,7 @@
+---
+description: "Use css-typed-vars as a Vite, webpack, Rollup or esbuild plugin: a typed virtual module for your CSS custom properties, updated by the dev server."
+---
+
 # Plugin
 
 No file is generated — CSS variables are served as a virtual module directly by your bundler. Import from `css-typed-vars/vars` in your source code.

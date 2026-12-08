@@ -3,13 +3,40 @@ import { defineConfig } from 'vitepress';
 
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
+const SITE = 'https://stanislavkozachenko.github.io/css-typed-vars/';
+const DESCRIPTION = 'Type-safe CSS custom properties: generate typed TypeScript constants from CSS, SCSS and Less variables, with a CLI or a Vite, webpack, Rollup or esbuild plugin.';
+const IMAGE = 'https://repository-images.githubusercontent.com/1204912196/ef5412c5-0846-4b94-bf5d-811202144eb9';
+
 export default defineConfig({
+  lang: 'en-US',
   title: 'css-typed-vars',
-  description: 'Generate TypeScript typed constants from CSS custom properties',
+  titleTemplate: ':title — css-typed-vars',
+  description: DESCRIPTION,
   base: '/css-typed-vars/',
   cleanUrls: true,
   lastUpdated: true,
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/css-typed-vars/logo.svg' }]],
+  sitemap: { hostname: SITE },
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/css-typed-vars/logo.svg' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'css-typed-vars' }],
+    ['meta', { property: 'og:image', content: IMAGE }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: IMAGE }],
+  ],
+  // Each page's own address, title and description, for search engines and link previews.
+  transformPageData(pageData) {
+    const path = pageData.relativePath.replace(/(?:^|\/)index\.md$/, '').replace(/\.md$/, '');
+    const title = pageData.frontmatter.layout === 'home' ? pageData.title : `${pageData.title} — css-typed-vars`;
+    const description = pageData.description || DESCRIPTION;
+    pageData.frontmatter.head ??= [];
+    pageData.frontmatter.head.push(
+      ['link', { rel: 'canonical', href: SITE + path }],
+      ['meta', { property: 'og:url', content: SITE + path }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+    );
+  },
 
   themeConfig: {
     logo: '/logo.svg',

@@ -1,3 +1,7 @@
+---
+description: "How css-typed-vars turns a custom property name into a TypeScript key: camelCase, snake_case, kebab-case, CONSTANT_CASE or PascalCase."
+---
+
 # Naming conventions
 
 Pass `naming` (CLI: `--naming`) to control how a CSS custom property name becomes a generated key. The default is `camelCase`.
