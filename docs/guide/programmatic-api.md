@@ -1,3 +1,7 @@
+---
+description: "The css-typed-vars Node.js API: generate, checkGenerated, findUnusedVars, findUndefinedRefs, defineConfig and the lower-level exports."
+---
+
 # Programmatic API
 
 ```ts

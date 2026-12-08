@@ -1,3 +1,7 @@
+---
+description: "What css-typed-vars reads: CSS, SCSS and Less, :root and custom selectors, themes, @property, Tailwind @theme, and which declaration gives the default value."
+---
+
 # Supported formats
 
 | Format | Extension |

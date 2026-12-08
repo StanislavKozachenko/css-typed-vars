@@ -1,5 +1,7 @@
 ---
 layout: home
+title: css-typed-vars — typed CSS custom properties
+titleTemplate: false
 
 hero:
   name: css-typed-vars

@@ -1,7 +1,7 @@
 {
   "name": "css-typed-vars",
   "version": "0.16.0",
-  "description": "Generate TypeScript typed constants from CSS custom properties",
+  "description": "Type-safe CSS custom properties: generate typed TypeScript constants from CSS, SCSS and Less variables. CLI and Vite, webpack, Rollup, esbuild plugin.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -97,27 +97,40 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
-  "homepage": "https://github.com/StanislavKozachenko/css-typed-vars#readme",
+  "homepage": "https://stanislavkozachenko.github.io/css-typed-vars/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/StanislavKozachenko/css-typed-vars.git"
   },
+  "bugs": {
+    "url": "https://github.com/StanislavKozachenko/css-typed-vars/issues"
+  },
   "keywords": [
     "css",
-    "scss",
-    "less",
     "css-variables",
+    "css-custom-properties",
     "custom-properties",
+    "css-vars",
     "typescript",
-    "codegen",
+    "type-safe",
     "typed",
+    "codegen",
+    "cli",
+    "scss",
+    "sass",
+    "less",
+    "vite",
     "vite-plugin",
-    "unplugin",
+    "webpack",
     "webpack-plugin",
+    "rollup",
     "rollup-plugin",
+    "esbuild",
     "esbuild-plugin",
+    "unplugin",
     "design-tokens",
     "dtcg",
+    "theming",
     "tailwindcss"
   ],
   "files": [

@@ -1,3 +1,7 @@
+---
+description: "Export CSS custom properties as a W3C Design Tokens (DTCG) JSON file with css-typed-vars."
+---
+
 # Design tokens
 
 Point `output` at a `.json` file to get your CSS variables as a [W3C Design Tokens (DTCG)](https://www.designtokens.org/tr/drafts/format/) document instead of TypeScript, ready for Style Dictionary, Tokens Studio or anything else that reads the format:

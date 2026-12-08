@@ -1,3 +1,7 @@
+---
+description: "The css-typed-vars command line: every flag, the config file, --watch, --check for CI, --prune and --lint-refs."
+---
+
 # CLI
 
 Create a config file in your project root:

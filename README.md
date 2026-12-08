@@ -1,14 +1,55 @@
 <img src="https://repository-images.githubusercontent.com/1204912196/ef5412c5-0846-4b94-bf5d-811202144eb9" alt="css-typed-vars" />
 
 <h1>css-typed-vars</h1>
-<p>Generate TypeScript typed constants from CSS custom properties</p>
+<p>Type-safe CSS custom properties: typed TypeScript constants generated from your CSS, SCSS or Less variables</p>
 <p><a href="https://stanislavkozachenko.github.io/css-typed-vars/">📖 Full documentation</a></p>
 
 <p>
   <a href="https://github.com/StanislavKozachenko/css-typed-vars/actions"><img src="https://github.com/StanislavKozachenko/css-typed-vars/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/css-typed-vars"><img src="https://img.shields.io/npm/v/css-typed-vars" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/css-typed-vars"><img src="https://img.shields.io/npm/dm/css-typed-vars" alt="npm downloads" /></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/github/license/StanislavKozachenko/css-typed-vars" alt="MIT License" /></a>
 </p>
+
+---
+
+`var(--color-primary)` is just a string. Rename the variable — the error shows up only in the browser.
+
+`css-typed-vars` scans your CSS files and gives you typed constants. Use `cssVars.colorPrimary` instead — TypeScript catches missing variables at compile time.
+
+```sh
+npm install -D css-typed-vars
+npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts
+```
+
+```css
+/* src/tokens.css */
+:root {
+  --color-primary: #0af;
+  --space-md: 16px;
+}
+```
+
+```ts
+// src/cssVars.ts — generated
+export const cssVars = {
+  /** @default #0af */
+  colorPrimary: 'var(--color-primary)',
+  /** @default 16px */
+  spaceMd: 'var(--space-md)',
+} as const;
+
+export type CssVarName = keyof typeof cssVars;
+```
+
+```ts
+import { cssVars } from './cssVars';
+
+element.style.color = cssVars.colorPrimary; // 'var(--color-primary)'
+element.style.color = cssVars.colorPrimry;  // error: Property 'colorPrimry' does not exist
+```
+
+There is also a [plugin](#plugin) for Vite, webpack, Rollup and esbuild that needs no generated file.
 
 ---
 
@@ -32,10 +73,6 @@
 - [Contributing](#contributing)
 
 ---
-
-`var(--color-primary)` is just a string. Rename the variable — the error shows up only in the browser.
-
-`css-typed-vars` scans your CSS files and gives you typed constants. Use `cssVars.colorPrimary` instead — TypeScript catches missing variables at compile time.
 
 Each generated key also carries a `/** @default ... */` comment with the property's declared CSS value, so your editor shows it on hover and autocomplete. A value written over several lines (a font stack, a list of shadows) is joined into one. If the variable is registered with [`@property`](#property-syntax-typing), its `syntax` descriptor shows up too, and an enum-like syntax (e.g. `"light | dark | system"`) gets its own exported TS union type.
 

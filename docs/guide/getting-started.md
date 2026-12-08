@@ -1,3 +1,7 @@
+---
+description: "Install css-typed-vars and get typed TypeScript constants for your CSS custom properties, with the CLI or a bundler plugin."
+---
+
 # Getting started
 
 `var(--color-primary)` is just a string. Rename the variable — the error shows up only in the browser.

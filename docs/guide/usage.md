@@ -1,3 +1,7 @@
+---
+description: "Examples of using the generated typed constants for CSS custom properties: inline styles, CSS-in-JS, and the getCssVar, setCssVar, withFallback and varName helpers."
+---
+
 # Usage examples
 
 **React:**
