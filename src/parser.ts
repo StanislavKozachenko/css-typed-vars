@@ -215,7 +215,20 @@ function joinLines(value: string): string {
   return result + value.slice(last);
 }
 
-type OnProperty = (name: string, value: string, position: number, conditional: boolean) => void;
+// How strongly a declaration holds the variable's default value: a later one
+// replaces an earlier one of the same or a lower rank, as the cascade would.
+export const Rank = {
+  /** Only applies under a condition: in an `@media`/`@supports`/`@container`/`@starting-style` rule, or a nested rule. */
+  Conditional: 0,
+  /** In a cascade layer (`@layer`, or Tailwind's `@theme`): any unlayered declaration wins over it. */
+  Layered: 1,
+  Plain: 2,
+  /** `!important`. */
+  Important: 3,
+} as const;
+export type Rank = (typeof Rank)[keyof typeof Rank];
+
+type OnProperty = (name: string, value: string, position: number, rank: Rank) => void;
 
 // `!important` flags the declaration; it isn't part of the variable's value.
 const IMPORTANT = /\s*!\s*important$/i;
@@ -253,7 +266,7 @@ const DECLARATION_NAME = new RegExp(`(?<=(?:^|[{;}])\\s*)${WRITTEN_NAME}(?=\\s*:
 // that can only be written with an escape is left out, and added to `skipped`.
 function forEachProperty(
   block: string,
-  onProperty: (name: string, value: string, position: number) => void,
+  onProperty: (name: string, value: string, position: number, important: boolean) => void,
   offset = 0,
   skipped?: Set<string>,
 ): void {
@@ -265,7 +278,9 @@ function forEachProperty(
       continue;
     }
     const colonIndex = block.indexOf(':', prop.index + prop[0].length);
-    onProperty(name, extractValue(block, colonIndex + 1).replace(IMPORTANT, ''), offset + prop.index);
+    const value = extractValue(block, colonIndex + 1);
+    const important = IMPORTANT.test(value);
+    onProperty(name, important ? value.replace(IMPORTANT, '') : value, offset + prop.index, important);
   }
 }
 
@@ -312,22 +327,31 @@ function nestedRanges(block: string): Range[] {
 // the rules nested in it.
 function forEachOwnProperty(
   block: string,
-  onProperty: (name: string, value: string, position: number) => void,
+  onProperty: (name: string, value: string, position: number, important: boolean) => void,
   offset = 0,
   skipped?: Set<string>,
 ): void {
   const nested = nestedRanges(block);
-  forEachProperty(block, (name, value, position) => {
-    if (!inRanges(nested, position - offset)) onProperty(name, value, position);
+  forEachProperty(block, (name, value, position, important) => {
+    if (!inRanges(nested, position - offset)) onProperty(name, value, position, important);
   }, offset, skipped);
 }
 
 // The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
 // `@container`, `@starting-style`) in comment-stripped css, nested ones included.
 function conditionalRanges(stripped: string): Range[] {
+  return atRuleRanges(stripped, /@(?:media|supports|container|starting-style)\b[^{;]*\{/gi);
+}
+
+// The `[start, end)` body of every `@layer` block (not the `@layer a, b;`
+// statement) in comment-stripped css.
+function layerRanges(stripped: string): Range[] {
+  return atRuleRanges(stripped, /@layer\b[^{;]*\{/gi);
+}
+
+function atRuleRanges(stripped: string, openRegex: RegExp): Range[] {
   const masked = maskInert(stripped);
   const ranges: Range[] = [];
-  const openRegex = /@(?:media|supports|container|starting-style)\b[^{;]*\{/gi;
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(masked))) {
     const start = match.index + match[0].length;
@@ -342,27 +366,37 @@ function conditionalRanges(stripped: string): Range[] {
 function forEachSelectorBlock(
   stripped: string,
   selectors: string[],
-  onBlock: (block: string, range: Range) => void,
+  onBlock: (block: string, range: Range, selector: string) => void,
 ): void {
   // A selector inside a string or a `url()` opens no block: it's looked up in
   // the masked text, in its own masked form (`[data-theme="    "]`), and then
   // compared as written.
   const masked = maskInert(stripped);
-  for (const sel of selectors) {
-    const escaped = maskInert(sel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const blocks: Array<{ block: string; range: Range; selector: string }> = [];
+  for (const selector of selectors) {
+    const escaped = maskInert(selector).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const openRegex = new RegExp(`${escaped}(?![\\w-])[^{]*\\{`, 'g');
     let match: RegExpExecArray | null;
     while ((match = openRegex.exec(masked))) {
-      if (!stripped.startsWith(sel, match.index)) {
+      if (!stripped.startsWith(selector, match.index)) {
         openRegex.lastIndex = match.index + 1;
         continue;
       }
       const start = match.index + match[0].length;
       const block = extractBlock(stripped, start, masked);
       const end = start + block.length + 1;
-      onBlock(block, [start, end]);
+      blocks.push({ block, range: [start, end], selector });
       openRegex.lastIndex = end;
     }
+  }
+  // In source order, whichever selector found them: a later block's
+  // declarations come after an earlier block's. A block found by two selectors
+  // (`:root, .dark {`) is walked once.
+  blocks.sort((a, b) => a.range[0] - b.range[0]);
+  let last = -1;
+  for (const { block, range, selector } of blocks) {
+    if (range[0] !== last) onBlock(block, range, selector);
+    last = range[0];
   }
 }
 
@@ -377,7 +411,9 @@ const BASE_SELECTORS = [':root', '@theme'];
 // positions, a theme match like `[data-theme="dark"]` and the base `:root`
 // match on `:root[data-theme="dark"] {` resolve to the same block, and so does
 // a theme block nested in a base one.
-// A declaration is flagged `conditional` when it only applies under a condition:
+// The blocks are walked in source order, so the last declaration is the last
+// one written, whatever selector its block has.
+// A declaration is ranked `Rank.Conditional` when it only applies under a condition:
 // its block sits in an `@media`/`@supports`/`@container`/`@starting-style` rule, or it's in a rule
 // nested in the block (`:root { @media (...) { --x: ... } }`, `:root { .dark & { ... } }`).
 function scanDeclarations(
@@ -389,33 +425,37 @@ function scanDeclarations(
   skipped?: Set<string>,
 ): void {
   const conditional = conditionalRanges(stripped);
-  forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart]) => {
+  const layers = layerRanges(stripped);
+  forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart], selector) => {
     const nested = nestedRanges(block);
-    forEachProperty(block, (name, value, position) => {
+    // Tailwind puts the variables of an `@theme` block in its `theme` layer.
+    const layered = selector === '@theme' || inRanges(layers, bodyStart);
+    forEachProperty(block, (name, value, position, important) => {
       if (inRanges(skip, position)) return;
-      onProperty(name, value, position, inRanges(conditional, position) || inRanges(nested, position - bodyStart));
+      const isConditional = inRanges(conditional, position) || inRanges(nested, position - bodyStart);
+      onProperty(name, value, position, isConditional ? Rank.Conditional : important ? Rank.Important : layered ? Rank.Layered : Rank.Plain);
     }, bodyStart, skipped);
   });
 }
 
-// Collects base values: the last declaration for a name wins, except that a
-// conditional one never replaces an unconditional one — the default value is
-// the one that applies when no condition does.
+// Collects base values: the last declaration for a name wins, unless an
+// earlier one has a higher rank — the default value is the one that applies
+// when no condition does, and the cascade puts `!important` over an unlayered
+// declaration, and that over one in a layer.
 function makeDeclarationCollector(): {
   declarations: Map<string, string>;
-  conditional: Set<string>;
-  add: (name: string, value: string, isConditional: boolean) => boolean;
+  ranks: Map<string, Rank>;
+  add: (name: string, value: string, rank: Rank) => boolean;
 } {
   const declarations = new Map<string, string>();
-  const conditional = new Set<string>();
-  const add = (name: string, value: string, isConditional: boolean): boolean => {
-    if (isConditional && declarations.has(name) && !conditional.has(name)) return false;
+  const ranks = new Map<string, Rank>();
+  const add = (name: string, value: string, rank: Rank): boolean => {
+    if ((ranks.get(name) ?? Rank.Conditional) > rank) return false;
     declarations.set(name, value);
-    if (isConditional) conditional.add(name);
-    else conditional.delete(name);
+    ranks.set(name, rank);
     return true;
   };
-  return { declarations, conditional, add };
+  return { declarations, ranks, add };
 }
 
 export function parseVarNames(css: string, selectors?: string[]): string[] {
@@ -424,13 +464,12 @@ export function parseVarNames(css: string, selectors?: string[]): string[] {
   return [...names];
 }
 
-// Last declaration for a given name wins, matching the project's existing
-// "last one wins" convention for naming collisions — short of a conditional
-// one (in an `@media`/`@supports`/`@container`/`@starting-style` rule, or a nested rule), which
-// doesn't replace an unconditional one.
+// The last declaration for a given name wins, in source order — short of one
+// with a lower rank than an earlier one (see Rank): a conditional one doesn't
+// replace an unconditional one, nor a layered one an unlayered one.
 export function parseVarDeclarations(css: string, selectors?: string[]): Map<string, string> {
   const { declarations, add } = makeDeclarationCollector();
-  scanDeclarations(css, selectors, (name, value, _position, conditional) => add(name, value, conditional));
+  scanDeclarations(css, selectors, (name, value, _position, rank) => add(name, value, rank));
   return declarations;
 }
 
@@ -508,6 +547,8 @@ export interface ThemedDeclarations {
    * `@media`/`@supports`/`@container`/`@starting-style` rule, or a rule nested in a base block.
    */
   conditional: Set<string>;
+  /** The rank of each base value's declaration, for merging the values of several files. */
+  ranks: Map<string, Rank>;
   /** Per theme name, the values declared inside that theme's blocks. */
   themes: Map<string, Map<string, string>>;
   /** `/** ... *\/` doc comments placed directly before a declaration — from a base block, else from a theme block. */
@@ -562,17 +603,18 @@ export function parseThemedDeclarations(
       });
     }
   }
-  const { declarations, conditional, add } = makeDeclarationCollector();
+  const { declarations, ranks, add } = makeDeclarationCollector();
   const docs = new Map<string, VarDoc>();
-  scanDeclarations(css, selectors, (name, value, position, isConditional) => {
-    if (!add(name, value, isConditional)) return;
+  scanDeclarations(css, selectors, (name, value, position, rank) => {
+    if (!add(name, value, rank)) return;
     const doc = docAt(position);
     if (doc) docs.set(name, doc);
   }, skip, stripped, skipped);
   for (const [name, doc] of themeDocs) {
     if (!docs.has(name)) docs.set(name, doc);
   }
-  return { declarations, conditional, themes: themeValues, docs, skipped: [...skipped] };
+  const conditional = new Set([...ranks].filter(([, rank]) => rank === Rank.Conditional).map(([name]) => name));
+  return { declarations, conditional, ranks, themes: themeValues, docs, skipped: [...skipped] };
 }
 
 export interface PropertyRule {
