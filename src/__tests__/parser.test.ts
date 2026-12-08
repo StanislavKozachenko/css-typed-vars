@@ -651,6 +651,49 @@ describe('large input', () => {
   });
 });
 
+describe('the default value among several declarations', () => {
+  it('is the last one in source order, whichever selector its block has', () => {
+    expect(parseVarDeclarations(':root { --a: 1; } .dark { --a: 2; } :root { --a: 3; }', ['.dark'])).toEqual(new Map([['--a', '3']]));
+    expect(parseVarDeclarations('.dark { --a: 2; } :root { --a: 1; }', ['.dark'])).toEqual(new Map([['--a', '1']]));
+    expect(parseVarDeclarations(':root { --a: 1; } .dark { --a: 2; }', ['.dark'])).toEqual(new Map([['--a', '2']]));
+    expect(parseVarDeclarations(':root { --a: 1; --a: 2; } :root { --b: 1; } :root { --b: 2; }')).toEqual(new Map([['--a', '2'], ['--b', '2']]));
+  });
+
+  it('walks a block found by two selectors once', () => {
+    const css = ':root, .dark { --a: 1; } .dark:root { --b: 2; }';
+    expect(parseVarNames(css, ['.dark'])).toEqual(['--a', '--b']);
+    expect(parseThemedDeclarations(css, ['.dark'], {}).declarations).toEqual(new Map([['--a', '1'], ['--b', '2']]));
+  });
+
+  it('is an unlayered one over one in @layer or @theme, wherever it is written', () => {
+    const css = `
+      :root { --a: plain; --b: plain; }
+      @layer base { :root { --a: layered; --c: layered; } }
+      @theme { --b: theme; --d: theme; }
+      @layer a { @layer b { :root { --c: nested-layer; } } }
+      :root { --d: plain; }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {});
+    expect(parsed.declarations).toEqual(new Map([['--a', 'plain'], ['--b', 'plain'], ['--c', 'nested-layer'], ['--d', 'plain']]));
+    expect(parsed.conditional).toEqual(new Set());
+    expect(parseVarDeclarations('@layer a, b;\n:root { --a: 1; }\n:root { --a: 2; }')).toEqual(new Map([['--a', '2']]));
+  });
+
+  it('is an !important one over the others', () => {
+    const css = ':root { --a: 1 !important; --b: 1!important; } :root { --a: 2; --b: 2 ! IMPORTANT; --c: 3 !important; } :root { --c: 4; }';
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--a', '1'], ['--b', '2'], ['--c', '3']]));
+  });
+
+  it('is a layered one over a conditional one, and a conditional !important is still conditional', () => {
+    const css = `
+      @media (min-width: 40rem) { :root { --a: wide !important; } }
+      @layer base { :root { --a: layered; } }
+      @media print { :root { --a: print; } }
+    `;
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--a', 'layered']]));
+  });
+});
+
 describe('conditional declarations', () => {
   it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
     const css = `
@@ -699,7 +742,8 @@ describe('conditional declarations', () => {
       :root { --b: 2; --c: 2; }
     `;
     const parsed = parseThemedDeclarations(css, undefined, {});
-    expect(parsed.declarations).toEqual(new Map([['--a', '2'], ['--json', '{ "a": 1 }'], ['--b', '2'], ['--c', '2']]));
+    // The layered --a isn't conditional, but it doesn't replace the unlayered one either.
+    expect(parsed.declarations).toEqual(new Map([['--a', '1'], ['--json', '{ "a": 1 }'], ['--b', '2'], ['--c', '2']]));
     expect(parsed.conditional).toEqual(new Set());
   });
 

@@ -319,6 +319,29 @@ describe('scanCss called again', () => {
   });
 });
 
+describe('scanCss merging the values of several files', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-merge-'));
+    await writeFile(join(dir, 'a-overrides.css'), ':root { --plain-first: plain; --important-first: 1 !important; }');
+    await writeFile(join(dir, 'b-tokens.css'), '@layer tokens { :root { --plain-first: layered; --layered-first: layered; } } :root { --important-first: 2; }');
+    await writeFile(join(dir, 'c-print.css'), '@media print { :root { --layered-first: print; } } :root { --last: c; }');
+    await writeFile(join(dir, 'd-last.css'), ':root { --last: d; }');
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('keeps an unlayered or !important value over a later file\'s layered or plain one', async () => {
+    const { declarations } = await scanCss(`${dir}/*.css`);
+    expect(declarations).toEqual(new Map([
+      ['--plain-first', 'plain'], ['--important-first', '1'], ['--layered-first', 'layered'], ['--last', 'd'],
+    ]));
+  });
+});
+
 describe('createFileMatcher', () => {
   const cwd = join(tmpdir(), 'project');
 
