@@ -2,7 +2,7 @@
 
 No file is generated — CSS variables are served as a virtual module directly by your bundler. Import from `css-typed-vars/vars` in your source code.
 
-TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` automatically on each build or dev server start.
+TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` (and `generated.d.cts`, for a CommonJS project) automatically on each build or dev server start.
 
 ## Vite
 
