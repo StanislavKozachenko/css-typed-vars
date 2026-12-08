@@ -275,6 +275,50 @@ describe('scanCss', () => {
   });
 });
 
+describe('scanCss called again', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-rescan-'));
+    await writeFile(join(dir, 'a.css'), ':root { --a: 1; } .dark { --a: 2; --dark-only: 3; }');
+    await writeFile(join(dir, 'b.css'), ':root { --b: 1; }');
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('reads a changed file anew and keeps the others', async () => {
+    const first = await scanCss(`${dir}/*.css`);
+    expect(first.declarations).toEqual(new Map([['--a', '1'], ['--b', '1']]));
+
+    await writeFile(join(dir, 'a.css'), ':root { --a: 5; --c: 6; }');
+    const second = await scanCss(`${dir}/*.css`);
+    expect(second.declarations).toEqual(new Map([['--a', '5'], ['--c', '6'], ['--b', '1']]));
+    // The earlier result isn't touched by the later scan.
+    expect(first.declarations).toEqual(new Map([['--a', '1'], ['--b', '1']]));
+  });
+
+  it('reads an unchanged file anew for other selectors or themes', async () => {
+    await writeFile(join(dir, 'a.css'), ':root { --a: 1; } .dark { --a: 2; --dark-only: 3; }');
+    expect((await scanCss(`${dir}/a.css`)).declarations).toEqual(new Map([['--a', '1']]));
+    expect((await scanCss(`${dir}/a.css`, undefined, ['.dark'])).declarations).toEqual(new Map([['--a', '2'], ['--dark-only', '3']]));
+    const themed = await scanCss(`${dir}/a.css`, undefined, undefined, { dark: '.dark' });
+    expect(themed.declarations).toEqual(new Map([['--a', '1']]));
+    expect(themed.themes.get('dark')).toEqual(new Map([['--a', '2'], ['--dark-only', '3']]));
+    expect((await scanCss(`${dir}/a.css`)).themes).toEqual(new Map());
+  });
+
+  it('warns about a skipped name on every scan', async () => {
+    await writeFile(join(dir, 'c.css'), ':root { --x\\:y: 1; }');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await scanCss(`${dir}/c.css`);
+    await scanCss(`${dir}/c.css`);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+});
+
 describe('createFileMatcher', () => {
   const cwd = join(tmpdir(), 'project');
 
