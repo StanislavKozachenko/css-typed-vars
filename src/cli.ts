@@ -377,7 +377,7 @@ function watchTarget(target: Target): void {
 
   const roots = globWatchRoots([...toArray(input), ...(prune ? toArray(usage) : [])]);
   for (const { dir, depth } of roots) {
-    watch(dir, {
+    const watcher = watch(dir, {
       ignoreInitial: true,
       depth,
       // No need to watch a file that can't match; directories are still traversed.
@@ -385,7 +385,18 @@ function watchTarget(target: Target): void {
     })
       .on('change', makeHandler('Changed'))
       .on('add', makeHandler('Added'))
-      .on('unlink', makeHandler('Removed'));
+      .on('unlink', makeHandler('Removed'))
+      // Once the directory itself is removed — by a clean build, or a switch to
+      // a branch that doesn't have it — nothing in it is reported any more, even
+      // after it's back: watch it anew.
+      .on('unlinkDir', (path) => {
+        if (resolve(path) !== dir) return;
+        watcher.unwatch(dir);
+        watcher.add(dir);
+      })
+      // Without a listener, a watcher error (a directory that can't be read, a
+      // handle lost on Windows) is an uncaught exception that ends the watch.
+      .on('error', (err) => console.error(`${target.tag}: watching "${relative(process.cwd(), dir).replace(/\\/g, '/') || '.'}" failed: ${(err as Error).message}`));
   }
 }
 
