@@ -428,6 +428,26 @@ describe('CLI --watch', () => {
     }
   });
 
+  it('keeps watching a directory that is removed and created again', async () => {
+    const { cwd, child, output } = await startWatch({
+      'styles/tokens/a.css': ':root { --a: 1; }',
+    }, ['--input', 'styles/**/*.css', '--output', 'vars.ts']);
+    const vars = () => readFile(join(cwd, 'vars.ts'), 'utf8');
+    try {
+      await rm(join(cwd, 'styles'), { recursive: true, maxRetries: 10, retryDelay: 100 });
+      await waitFor(async () => !(await vars()).includes("'var(--a)'"));
+      await mkdir(join(cwd, 'styles/tokens'), { recursive: true });
+      await writeFile(join(cwd, 'styles/tokens/b.css'), ':root { --b: 1; }');
+      await waitFor(async () => (await vars()).includes("b: 'var(--b)'"));
+      await writeFile(join(cwd, 'styles/tokens/b.css'), ':root { --b: 1; --c: 2; }');
+      await waitFor(async () => (await vars()).includes("c: 'var(--c)'"));
+      expect(child.exitCode).toBeNull();
+    } finally {
+      child.kill();
+    }
+    expect(output.stdout).toContain('Added: styles/tokens/b.css');
+  });
+
   it('regenerates with --prune when a usage file changes, ignoring its own output', async () => {
     const { cwd, child, output } = await startWatch({
       'styles/x.css': ':root { --u: 1; --v: 2; }',
