@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, posix, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
-import { parseThemedDeclarations, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
+import { parseThemedDeclarations, type ThemedDeclarations, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
 
 function normalizePatterns(patterns: string | string[]): string[] {
   return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
@@ -150,6 +150,22 @@ export function collectVarNames(scanned: ScannedCss): string[] {
   return [...names].sort();
 }
 
+type ParsedFile = ThemedDeclarations & { properties: Map<string, PropertyRule> };
+
+// What each file was last parsed to. A watcher rescans every file whenever one
+// changes; a file whose content and options are the same as last time doesn't
+// need parsing again, which is most of a rescan's time on a large project.
+const parsedFiles = new Map<string, { css: string; options: string; parsed: ParsedFile }>();
+
+function parseFile(file: string, css: string, selectors: string[] | undefined, themes: Record<string, string>): ParsedFile {
+  const options = JSON.stringify([selectors ?? [], Object.entries(themes)]);
+  const cached = parsedFiles.get(file);
+  if (cached && cached.css === css && cached.options === options) return cached.parsed;
+  const parsed = { ...parseThemedDeclarations(css, selectors, themes), properties: parsePropertyRules(css) };
+  parsedFiles.set(file, { css, options, parsed });
+  return parsed;
+}
+
 // Reads are run concurrently for speed, but merged sequentially in findFiles'
 // order, so a name declared in multiple files always resolves to the same
 // "last file wins" value regardless of I/O timing — short of a conditional
@@ -173,11 +189,11 @@ export async function scanCss(
         console.warn(`css-typed-vars: skipping "${file}": ${(err as Error).message}`);
         return null;
       }
-      const parsed = parseThemedDeclarations(css, selectors, themes);
+      const parsed = parseFile(file, css, selectors, themes);
       for (const name of parsed.skipped) {
         console.warn(`css-typed-vars: skipping "${name}" in "${file}": a name that needs an escape isn't supported.`);
       }
-      return { ...parsed, properties: parsePropertyRules(css) };
+      return parsed;
     }),
   );
   const declarations = new Map<string, string>();
