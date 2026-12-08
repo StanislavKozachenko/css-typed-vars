@@ -229,8 +229,36 @@ interface Target {
   tag: string;
 }
 
+const isString = (value: unknown): boolean => typeof value === 'string';
+const isStringList = (value: unknown): boolean => Array.isArray(value) && value.every(isString);
+
+// What each option of a config file has to be, and how to say so.
+const OPTION_TYPES: Array<[keys: Array<keyof Config>, expected: string, matches: (value: unknown) => boolean]> = [
+  [['input', 'exclude', 'usage', 'usageExclude', 'refsSource'], 'a string or an array of strings', (value) => isString(value) || isStringList(value)],
+  [['output', 'prefix', 'naming'], 'a string', isString],
+  [['selectors', 'refsIgnore'], 'an array of strings', isStringList],
+  [['group', 'prune', 'helpers'], 'true or false', (value) => typeof value === 'boolean'],
+  [['themes'], 'an object of theme name to selector', (value) => typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isString)],
+];
+
+// Rejects a config that isn't an object, or an option of the wrong type — a
+// JSON config isn't type-checked, and `"selectors": ".dark"` would otherwise
+// be read as five one-character selectors.
+function validateConfig(config: unknown, tag: string): void {
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new CliError(`${tag}: the config file must export an object of options, or an array of them.`);
+  }
+  for (const [keys, expected, matches] of OPTION_TYPES) {
+    for (const key of keys) {
+      const value = (config as Config)[key];
+      if (value !== undefined && !matches(value)) throw new CliError(`${tag}: "${key}" in the config file must be ${expected}.`);
+    }
+  }
+}
+
 function loadTargets(config: Config | Config[]): Target[] {
   if (!Array.isArray(config)) {
+    validateConfig(config, 'css-typed-vars');
     warnUnknownKeys(config, 'css-typed-vars');
     return [{ options: applyFlags(config), tag: 'css-typed-vars' }];
   }
@@ -239,6 +267,7 @@ function loadTargets(config: Config | Config[]): Target[] {
   if (used.length > 0) {
     throw new CliError(`css-typed-vars: ${used.join(', ')} can't be used with an array config — set options per target in the config file instead.`);
   }
+  config.forEach((options, i) => validateConfig(options, `css-typed-vars [target ${i + 1}]`));
   const targets = config.map((options, i) => ({ options, tag: `css-typed-vars [${options.output ?? `target ${i + 1}`}]` }));
   for (const { options, tag } of targets) warnUnknownKeys(options, tag);
   return targets;
