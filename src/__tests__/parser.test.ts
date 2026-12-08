@@ -627,6 +627,30 @@ describe('non-ASCII and escaped names', () => {
   });
 });
 
+describe('large input', () => {
+  // A scan that looks back at what it has kept, or searches a line from the
+  // end for every reference, is quadratic: tens of seconds for this input.
+  it('is read in linear time', () => {
+    const rules = Array.from({ length: 20000 }, (_, i) => `/* ${i} */ .r${i} { margin: calc(var(--v${i}) * 2); content: "x${i}"; }`);
+    const css = `:root {\n${Array.from({ length: 20000 }, (_, i) => `  /** Doc ${i} */\n  --v${i}: calc(${i}px + 1px);`).join('\n')}\n}\n${rules.join('\n')}\n`;
+    const start = performance.now();
+    const parsed = parseThemedDeclarations(css, undefined, {});
+    const refs = parseVarReferences(css);
+    const elapsed = performance.now() - start;
+
+    expect(parsed.declarations.size).toBe(20000);
+    expect(parsed.docs.get('--v19999')).toEqual({ description: 'Doc 19999' });
+    expect(refs).toHaveLength(20000);
+    expect(refs[19999]).toMatchObject({ name: '--v19999', line: 60002, column: 36 });
+    expect(elapsed).toBeLessThan(5000);
+  }, 60_000);
+
+  it('maps a position after many comments and strings back to its line and column', () => {
+    const css = '/* a */ .a { color: var(--x); }\n// line comment\n.b { content: "/* not */"; /* c */ color: var(--y, red); }\r\n\r\n.c{color:var(--z)}';
+    expect(parseVarReferences(css).map((ref) => [ref.name, ref.line, ref.column])).toEqual([['--x', 1, 21], ['--y', 3, 43], ['--z', 5, 10]]);
+  });
+});
+
 describe('conditional declarations', () => {
   it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
     const css = `
