@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.16.1] - 2026-12-08
+
+### Fixed
+
+- make require() of a plugin entry return the plugin
+- type the webpack plugin, which was any
+- give CommonJS importers their own type declarations
+- reject a config option of the wrong type instead of crashing
+- keep watching a directory that is removed and created again
+- pick the default value in source order, an unlayered or !important one first
+
+### Changed
+
+- check out the whole history for the docs' last-updated dates
+- give the CI token read-only permissions
+- add a sitemap, canonical links and link-preview metadata to the site
+- show a quick example first in the README and complete the package metadata
+- mention the declaration file written for CommonJS projects
+- describe which declaration gives the default value
+- don't parse a file again when a rescan finds it unchanged
+- map positions by binary search and mask strings in one pass
+- strip comments in linear time
+
+---
+
+
 ## [0.16.0] - 2026-12-02
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "css-typed-vars",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Type-safe CSS custom properties: generate typed TypeScript constants from CSS, SCSS and Less variables. CLI and Vite, webpack, Rollup, esbuild plugin.",
   "type": "module",
   "main": "./dist/index.cjs",
