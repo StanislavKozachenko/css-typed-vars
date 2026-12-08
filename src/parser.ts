@@ -31,7 +31,22 @@ function stripComments(text: string): string {
 function stripCommentsWithMap(text: string): StrippedCss {
   const removed: StrippedCss['removed'] = [];
   const comments: Range[] = [];
-  let result = '';
+  // The kept spans are collected and joined once. Appending a character at a
+  // time and looking back at the result makes the scan quadratic: seconds for
+  // a stylesheet of a few hundred kB.
+  const parts: string[] = [];
+  let keptLength = 0;
+  let keptFrom = 0;
+  // The last 3 characters kept before `keptFrom`.
+  let tail = '';
+  const drop = (start: number, end: number): void => {
+    const span = text.slice(keptFrom, start);
+    parts.push(span);
+    keptLength += span.length;
+    tail = (tail + span).slice(-3);
+    removed.push({ at: keptLength, length: end - start });
+    keptFrom = end;
+  };
   let quote: string | null = null;
   let urlDepth = 0;
   for (let i = 0; i < text.length; i++) {
@@ -39,7 +54,6 @@ function stripCommentsWithMap(text: string): StrippedCss {
 
     if (quote) {
       const step = stepQuote(text, i, quote);
-      result += text.slice(i, i + step.consumed);
       if (step.closed) quote = null;
       i += step.consumed - 1;
       continue;
@@ -47,45 +61,38 @@ function stripCommentsWithMap(text: string): StrippedCss {
 
     if (char === '"' || char === "'") {
       quote = char;
-      result += char;
       continue;
     }
 
     if (urlDepth > 0) {
       if (char === '(') urlDepth++;
       else if (char === ')') urlDepth--;
-      result += char;
       continue;
     }
 
-    if (char === '(' && result.slice(-3).toLowerCase() === 'url') {
+    if (char === '(' && (tail + text.slice(Math.max(keptFrom, i - 3), i)).slice(-3).toLowerCase() === 'url') {
       urlDepth = 1;
-      result += char;
       continue;
     }
 
     if (char === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
-      if (end === -1) {
-        result += char;
-        continue;
-      }
+      if (end === -1) continue;
       comments.push([i, end + 2]);
-      removed.push({ at: result.length, length: end + 2 - i });
+      drop(i, end + 2);
       i = end + 1;
       continue;
     }
 
     if (char === '/' && text[i + 1] === '/' && text[i - 1] !== ':') {
       const nl = text.indexOf('\n', i);
-      removed.push({ at: result.length, length: (nl === -1 ? text.length : nl) - i });
-      i = nl === -1 ? text.length - 1 : nl - 1;
-      continue;
+      const end = nl === -1 ? text.length : nl;
+      drop(i, end);
+      i = end - 1;
     }
-
-    result += char;
   }
-  return { text: result, removed, comments };
+  parts.push(text.slice(keptFrom));
+  return { text: parts.join(''), removed, comments };
 }
 
 // The body of the block opened just before `start`, up to its closing brace.
