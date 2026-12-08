@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, posix, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
-import { parseThemedDeclarations, type ThemedDeclarations, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
+import { parseThemedDeclarations, type ThemedDeclarations, Rank, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
 
 function normalizePatterns(patterns: string | string[]): string[] {
   return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
@@ -168,9 +168,9 @@ function parseFile(file: string, css: string, selectors: string[] | undefined, t
 
 // Reads are run concurrently for speed, but merged sequentially in findFiles'
 // order, so a name declared in multiple files always resolves to the same
-// "last file wins" value regardless of I/O timing — short of a conditional
-// value (see parseThemedDeclarations), which doesn't replace an unconditional
-// one from an earlier file. Each
+// "last file wins" value regardless of I/O timing — short of a value of a
+// lower rank (see Rank), which doesn't replace one from an earlier file: a
+// conditional one, or one in a cascade layer against an unlayered one. Each
 // matched file is read exactly once and parsed for both declarations and
 // @property rules, so callers needing both never double up on file I/O.
 export async function scanCss(
@@ -197,18 +197,17 @@ export async function scanCss(
     }),
   );
   const declarations = new Map<string, string>();
-  const conditional = new Set<string>();
+  const ranks = new Map<string, Rank>();
   const properties = new Map<string, PropertyRule>();
   const themeValues = new Map(Object.keys(themes).map((theme) => [theme, new Map<string, string>()]));
   const docs = new Map<string, VarDoc>();
   for (const result of perFile) {
     if (!result) continue;
     for (const [name, value] of result.declarations) {
-      const isConditional = result.conditional.has(name);
-      if (isConditional && declarations.has(name) && !conditional.has(name)) continue;
+      const rank = result.ranks.get(name) ?? Rank.Plain;
+      if ((ranks.get(name) ?? Rank.Conditional) > rank) continue;
       declarations.set(name, value);
-      if (isConditional) conditional.add(name);
-      else conditional.delete(name);
+      ranks.set(name, rank);
     }
     for (const [name, rule] of result.properties) properties.set(name, rule);
     for (const [name, doc] of result.docs) docs.set(name, doc);
