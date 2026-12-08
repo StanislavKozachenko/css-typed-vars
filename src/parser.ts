@@ -18,8 +18,11 @@ function stepQuote(text: string, i: number, quote: string): QuoteStep {
 
 interface StrippedCss {
   text: string;
-  /** Removed spans, by the stripped position they were removed at, in order. */
-  removed: Array<{ at: number; length: number }>;
+  /**
+   * Removed spans, by the stripped position they were removed at, in order.
+   * `shift` is how much was removed up to and including the span.
+   */
+  removed: Array<{ at: number; length: number; shift: number }>;
   /** `[start, end)` of every block comment in the original text. */
   comments: Range[];
 }
@@ -44,7 +47,7 @@ function stripCommentsWithMap(text: string): StrippedCss {
     parts.push(span);
     keptLength += span.length;
     tail = (tail + span).slice(-3);
-    removed.push({ at: keptLength, length: end - start });
+    removed.push({ at: keptLength, length: end - start, shift: end - keptLength });
     keptFrom = end;
   };
   let quote: string | null = null;
@@ -120,27 +123,31 @@ function extractBlock(text: string, start: number, masked = text): string {
 }
 
 function maskQuotedContent(text: string): string {
-  let result = '';
-  let quote: string | null = null;
+  // Collected as spans and joined once, like stripCommentsWithMap.
+  const parts: string[] = [];
+  let keptFrom = 0;
+  // Where the content of the quoted string being read starts, or -1 outside one.
+  let contentFrom = -1;
+  let quote = '';
+  const mask = (end: number): void => {
+    parts.push(text.slice(keptFrom, contentFrom), ' '.repeat(end - contentFrom));
+    keptFrom = end;
+    contentFrom = -1;
+  };
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
-    if (quote) {
+    if (contentFrom !== -1) {
       const step = stepQuote(text, i, quote);
-      if (step.closed) {
-        result += char;
-        quote = null;
-      } else {
-        result += ' '.repeat(step.consumed);
-      }
-      i += step.consumed - 1;
-      continue;
-    }
-    if (char === '"' || char === "'") {
+      if (step.closed) mask(i);
+      else i += step.consumed - 1;
+    } else if (char === '"' || char === "'") {
       quote = char;
+      contentFrom = i + 1;
     }
-    result += char;
   }
-  return result;
+  if (contentFrom !== -1) mask(text.length);
+  parts.push(text.slice(keptFrom));
+  return parts.join('');
 }
 
 // Like maskQuotedContent, also masking the content of an unquoted `url(...)`:
@@ -612,13 +619,30 @@ export function parsePropertyRules(css: string): Map<string, PropertyRule> {
 
 // Maps a position in comment-stripped text back to the original text.
 function toRawPosition(stripped: StrippedCss, strippedPos: number): number {
-  let rawPos = strippedPos;
-  for (const { at, length } of stripped.removed) {
-    if (at > strippedPos) break;
-    rawPos += length;
-  }
-  return rawPos;
+  const index = lastAtOrBefore(stripped.removed, strippedPos, (span) => span.at);
+  return index === -1 ? strippedPos : strippedPos + stripped.removed[index].shift;
 }
+
+// The index of the last item of a sorted list whose key is at most `value`, or -1.
+function lastAtOrBefore<T>(items: T[], value: number, key: (item: T) => number): number {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (key(items[middle]) <= value) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+// Where each line of text starts, to turn a position into a line and column.
+function lineStartsOf(text: string): number[] {
+  const lineStarts = [0];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) lineStarts.push(i + 1);
+  return lineStarts;
+}
+
+const startOf = (lineStart: number): number => lineStart;
 
 export interface VarReference {
   name: string;
@@ -638,13 +662,11 @@ const CSS_REF_RE = new RegExp(`\\bvar\\(\\s*(${NAME})\\s*(?:(,)|\\))`, 'gi');
 export function parseVarReferences(css: string): VarReference[] {
   const stripped = stripCommentsWithMap(css);
   const masked = maskQuotedContent(stripped.text);
-  const lineStarts = [0];
-  for (let i = 0; i < css.length; i++) if (css[i] === '\n') lineStarts.push(i + 1);
+  const lineStarts = lineStartsOf(css);
   const refs: VarReference[] = [];
   for (const match of masked.matchAll(CSS_REF_RE)) {
     const rawPos = toRawPosition(stripped, match.index);
-    let line = lineStarts.length - 1;
-    while (lineStarts[line] > rawPos) line--;
+    const line = lastAtOrBefore(lineStarts, rawPos, startOf);
     refs.push({ name: match[1], hasFallback: match[2] === ',', line: line + 1, column: rawPos - lineStarts[line] + 1 });
   }
   return refs;
@@ -660,12 +682,10 @@ const SOURCE_REF_RE = new RegExp(`\\bvar\\(\\s*(${NAME})\\s*(?:(,)|\\))|(?<=[\\w
 // in source code these references live inside strings, so strings aren't
 // skipped — and neither are comments. Positions point to `var(` / `(`.
 export function parseSourceVarReferences(text: string): VarReference[] {
-  const lineStarts = [0];
-  for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1);
+  const lineStarts = lineStartsOf(text);
   const refs: VarReference[] = [];
   for (const match of text.matchAll(SOURCE_REF_RE)) {
-    let line = lineStarts.length - 1;
-    while (lineStarts[line] > match.index) line--;
+    const line = lastAtOrBefore(lineStarts, match.index, startOf);
     refs.push({
       name: match[1] ?? match[3],
       hasFallback: match[2] === ',',
