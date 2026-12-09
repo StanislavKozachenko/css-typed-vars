@@ -468,6 +468,79 @@ describe('parseThemedDeclarations', () => {
     const css = '.dark { --bg: #000; } .dark { --bg: #111; }';
     expect(parseThemedDeclarations(css, undefined, { dark: '.dark' }).themes.get('dark')?.get('--bg')).toBe('#111');
   });
+
+  it('keeps a theme value declared only in a nested rule', () => {
+    const css = '.dark { &:hover { --b: 1; } }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')).toEqual(new Map([['--b', '1']]));
+  });
+
+  it('collects own and nested theme values together', () => {
+    const css = '.dark { --bg: #000; &:hover { --b: 1; } }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000'], ['--b', '1']]));
+  });
+
+  it('lets an own theme value win over a nested one for the same name', () => {
+    const css = '.dark { --b: 1; &:hover { --b: 2; } }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')?.get('--b')).toBe('1');
+  });
+
+  it('keeps a theme value declared only in a rule nested in an @media theme block', () => {
+    const css = '@media (prefers-color-scheme: dark) { :root { --bg: #000; &:hover { --hover-bg: #111; } } }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '@media (prefers-color-scheme: dark)' });
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000'], ['--hover-bg', '#111']]));
+  });
+});
+
+describe('real-world theme patterns', () => {
+  const css = `
+    :root {
+      --bs-body-bg: #fff;
+      --bs-body-color: #212529;
+      --bs-border-radius: 0.375rem;
+    }
+
+    [data-bs-theme="dark"] {
+      --bs-body-bg: #212529;
+      --bs-body-color: #dee2e6;
+      --dark-only: 1;
+    }
+
+    @theme {
+      --color-primary-500: #3b82f6;
+      --spacing-4: 1rem;
+    }
+
+    :where(:root) { --where-color: rebeccapurple; }
+    :is(:root, .app) { --is-color: hotpink; }
+    html.dark { --html-dark-bg: #000; }
+
+    :root .card { --card-scoped: 1; }
+    :not(:root) { --not-root: 1; }
+  `;
+
+  it('finds base and theme names, leaving scoped and :not() rules out', () => {
+    const { declarations, themes } = parseThemedDeclarations(css, undefined, {
+      bsDark: '[data-bs-theme="dark"]',
+      dark: 'html.dark',
+    });
+    expect([...declarations.keys()]).toEqual(expect.arrayContaining([
+      '--bs-body-bg', '--bs-body-color', '--bs-border-radius',
+      '--color-primary-500', '--spacing-4', '--where-color', '--is-color',
+    ]));
+    expect(declarations.has('--card-scoped')).toBe(false);
+    expect(declarations.has('--not-root')).toBe(false);
+    expect(declarations.has('--dark-only')).toBe(false);
+    expect(declarations.has('--html-dark-bg')).toBe(false);
+    expect(themes.get('bsDark')).toEqual(new Map([
+      ['--bs-body-bg', '#212529'],
+      ['--bs-body-color', '#dee2e6'],
+      ['--dark-only', '1'],
+    ]));
+    expect(themes.get('dark')).toEqual(new Map([['--html-dark-bg', '#000']]));
+  });
 });
 
 describe('doc comments (parseThemedDeclarations)', () => {
@@ -594,11 +667,12 @@ describe('a nested selector with -- before a pseudo-class', () => {
     ]);
   });
 
-  it('is skipped inside :root and theme blocks too', () => {
+  it('is not read as a declaration inside :root and theme blocks', () => {
     const css = ':root { --a: 1; .btn--primary:hover { color: red } } .dark { --b: 2; .btn--primary:hover { --nested: 3 } }';
     const { declarations, themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
     expect([...declarations]).toEqual([['--a', '1']]);
-    expect([...themes.get('dark')!]).toEqual([['--b', '2']]);
+    // The name in the nested rule is kept as a fallback (see the nested-theme tests).
+    expect([...themes.get('dark')!]).toEqual([['--b', '2'], ['--nested', '3']]);
   });
 
   it('still reads declarations with no ; or whitespace around them', () => {
