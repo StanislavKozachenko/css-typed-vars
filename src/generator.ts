@@ -447,6 +447,9 @@ const HELPERS_JS = [
   '}',
 ];
 
+// The same helpers without an `export`, for a CommonJS output.
+const HELPERS_CJS = HELPERS_JS.map((line) => line.replace(/^export function /, 'function '));
+
 const HELPERS_DTS = [
   'export declare function getCssVar(ref: CssVarRef, el?: Element): string;',
   'export declare function setCssVar(ref: CssVarRef, value: string, el?: HTMLElement): void;',
@@ -487,6 +490,29 @@ export function generateJs(varNames: string[], ...args: [GeneratorOptions?] | Le
     ...entries,
     '};',
     ...(options.helpers ? ['', ...HELPERS_JS] : []),
+    '',
+  ].join('\n');
+}
+
+// A CommonJS output for a `.cjs` target: the same object, but with
+// `module.exports` rather than ESM `export`, so `require()` can load it.
+export function generateCjs(varNames: string[], options?: GeneratorOptions): string;
+/** @deprecated Pass a `GeneratorOptions` object as the second argument instead. */
+export function generateCjs(varNames: string[], ...args: LegacyArgs): string;
+export function generateCjs(varNames: string[], ...args: [GeneratorOptions?] | LegacyArgs): string {
+  const options = normalizeOptions(args);
+  const entries = renderEntries(varNames, options, ',', codeLineFor);
+  const helperNames = options.helpers ? ['getCssVar', 'setCssVar', 'withFallback', 'varName'] : [];
+  const exported = ['cssVars', ...helperNames].join(', ');
+  return [
+    '// generated — do not edit',
+    "'use strict';",
+    'const cssVars = {',
+    ...entries,
+    '};',
+    ...(options.helpers ? ['', ...HELPERS_CJS] : []),
+    '',
+    `module.exports = { ${exported} };`,
     '',
   ].join('\n');
 }

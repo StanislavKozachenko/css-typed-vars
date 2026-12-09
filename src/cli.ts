@@ -58,7 +58,7 @@ Options can also be set in css-typed-vars.config.{js,mjs,cjs,ts,mts,json}; flags
 Options:
   --config <file>         Config file to use instead of looking one up
   --input <glob>          CSS files to scan (repeatable)
-  --output <file>         .ts, .js/.mjs/.cjs (plus a .d.ts), .d.ts, or .json (design tokens)
+  --output <file>         .ts, .js/.mjs/.cjs (plus a matching .d.ts/.d.mts/.d.cts), .d.ts, or .json
   --exclude <glob>        Files to skip (repeatable)
   --prefix <prefix>       Prefix every generated key
   --naming <convention>   camelCase (default), snake, kebab, constant or pascal
@@ -307,11 +307,21 @@ function validateTarget({ options, tag }: Target, single: boolean): void {
   }
 }
 
-// The files a target writes, absolute: its output, plus the `.d.ts` next to a JS output.
+// The declaration file written next to a JS output: `.d.mts` for `.mjs`,
+// `.d.cts` for `.cjs`, `.d.ts` for `.js`.
+function dtsPathFor(output: string): string | null {
+  const jsExt = /\.(m|c)?js$/i.exec(output);
+  if (!jsExt) return null;
+  const ext = jsExt[1]?.toLowerCase();
+  const dtsExt = ext === 'm' ? '.d.mts' : ext === 'c' ? '.d.cts' : '.d.ts';
+  return output.slice(0, -jsExt[0].length) + dtsExt;
+}
+
+// The files a target writes, absolute: its output, plus the declaration file next to a JS output.
 function outputPaths(output: string | undefined): Set<string> {
   if (!output) return new Set();
-  const jsExt = /\.(m|c)?js$/i.exec(output);
-  return new Set([output, ...(jsExt ? [output.slice(0, -jsExt[0].length) + '.d.ts'] : [])].map((path) => resolve(path)));
+  const dts = dtsPathFor(output);
+  return new Set([output, ...(dts ? [dts] : [])].map((path) => resolve(path)));
 }
 
 // Each mode runs for one target and resolves to whether it passed.

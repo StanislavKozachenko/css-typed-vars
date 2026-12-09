@@ -70,7 +70,7 @@ describe('generate', () => {
     expect(dts).toContain("colorPrimary: 'var(--color-primary)';");
   });
 
-  it('generates JS file and .d.ts when output ends in .mjs', async () => {
+  it('generates an ESM file and .d.mts when output ends in .mjs', async () => {
     const { writeFile } = await import('node:fs/promises');
     const input = join(dir, 'mjs-test.css');
     const output = join(dir, 'cssVars.mjs');
@@ -79,7 +79,8 @@ describe('generate', () => {
     await generate({ input, output });
 
     const js = await readFile(join(dir, 'cssVars.mjs'), 'utf8');
-    const dts = await readFile(join(dir, 'cssVars.d.ts'), 'utf8');
+    const dts = await readFile(join(dir, 'cssVars.d.mts'), 'utf8');
+    expect(js).toContain('export const cssVars = {');
     expect(js).toContain("colorPrimary: 'var(--color-primary)'");
     expect(js).not.toContain('as const');
     expect(dts).toContain('export declare const cssVars');
@@ -100,7 +101,7 @@ describe('generate', () => {
     expect(dts).toContain('export declare const cssVars');
   });
 
-  it('generates JS file and .d.ts when output ends in .cjs', async () => {
+  it('generates a CommonJS file and .d.cts when output ends in .cjs', async () => {
     const { writeFile } = await import('node:fs/promises');
     const input = join(dir, 'cjs-test.css');
     const output = join(dir, 'cssVars.cjs');
@@ -109,8 +110,12 @@ describe('generate', () => {
     await generate({ input, output });
 
     const js = await readFile(join(dir, 'cssVars.cjs'), 'utf8');
-    const dts = await readFile(join(dir, 'cssVars.d.ts'), 'utf8');
+    const dts = await readFile(join(dir, 'cssVars.d.cts'), 'utf8');
+    expect(js).toContain("'use strict';");
+    expect(js).toContain('const cssVars = {');
     expect(js).toContain("colorPrimary: 'var(--color-primary)'");
+    expect(js).toContain('module.exports = { cssVars };');
+    expect(js).not.toContain('export const');
     expect(js).not.toContain('as const');
     expect(dts).toContain('export declare const cssVars');
   });

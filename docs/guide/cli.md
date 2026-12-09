@@ -39,7 +39,7 @@ npx css-typed-vars --input "src/styles/**/*.css" --output src/cssVars.ts
 npx css-typed-vars --input "src/styles/**/*.{css,scss}" --output src/cssVars.ts --watch
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --exclude "**/vendor/**"
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prefix theme --naming snake
-npx css-typed-vars --input "src/**/*.css" --output src/cssVars.js  # generates .js + .d.ts
+npx css-typed-vars --input "src/**/*.css" --output src/cssVars.js  # .js/.mjs/.cjs + a matching .d.ts/.d.mts/.d.cts
 npx css-typed-vars --input "src/**/*.css" --output tokens.json      # W3C design tokens (DTCG) JSON
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --selector ".dark" --selector "[data-theme='dark']"
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --check  # for CI: exits 1 if out of date
@@ -52,7 +52,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 |------|-------------|
 | `--config` | Config file to use instead of looking one up in the working directory — see [Config file](#config-file) |
 | `--input` | Glob pattern for CSS/SCSS/Less files (repeatable: `--input "src/**/*.css" --input "lib/**/*.css"`). Globs are relative to the working directory; when they match no file at all — as with `--usage` and `--refs-source` — a warning says so |
-| `--output` | Output file. `.ts` → TypeScript, `.js` → JavaScript + `.d.ts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](/guide/design-tokens). Its directories are created as needed; a path that is one of the `--input` files is refused, so a stylesheet is never overwritten |
+| `--output` | Output file. `.ts` → TypeScript, `.js`/`.mjs`/`.cjs` → JavaScript or CommonJS + a matching `.d.ts`/`.d.mts`/`.d.cts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](/guide/design-tokens). Its directories are created as needed; a path that is one of the `--input` files is refused, so a stylesheet is never overwritten |
 | `--exclude` | Glob pattern for files to exclude (repeatable: `--exclude "**/a/**" --exclude "**/b/**"`). A negated `--input` glob excludes too: `--input "!**/vendor/**"` |
 | `--prefix` | Prefix for generated keys: `--prefix theme` → `themeColorPrimary` |
 | `--naming` | Key naming — see [Naming conventions](/guide/naming-conventions). Another spelling of one (`snake_case`, `PascalCase`) is rejected with a hint at the value to use |

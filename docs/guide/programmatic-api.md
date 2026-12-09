@@ -98,13 +98,14 @@ import {
   parseVarReferences,    // (css) => VarReference[]
   parseDeclaredNames,    // (css) => Set<string>
   generateCode,          // (varNames, options?: GeneratorOptions) => string
-  generateJs,
+  generateJs,            // ESM output
+  generateCjs,           // CommonJS output (module.exports)
   generateDeclaration,
   generateTokens,        // (varNames, options?) => string — DTCG JSON, see Design tokens
 } from 'css-typed-vars';
 ```
 
-`generateCode`/`generateJs`/`generateDeclaration` take an options object as the second argument — `{ prefix?, naming?, declarations?, group?, properties?, helpers?, themes? }` (exported as the `GeneratorOptions` type):
+`generateCode`/`generateJs`/`generateCjs`/`generateDeclaration` take an options object as the second argument — `{ prefix?, naming?, declarations?, group?, properties?, helpers?, themes? }` (exported as the `GeneratorOptions` type):
 
 ```ts
 const { declarations, properties } = await scanCss('src/**/*.css');

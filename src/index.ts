@@ -2,17 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { writeOutput, OutputError } from './write.js';
 import { scanCss, scanUsage, collectVarNames, scanReferences, type FileReference } from './scanner.js';
-import { generateCode, generateJs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
+import { generateCode, generateJs, generateCjs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
 import { assertPruneCompatible, partitionUnused } from './prune.js';
 
 export { parseVarNames, parseVarDeclarations, parsePropertyRules, parseThemedDeclarations, type PropertyRule, type ThemedDeclarations, type VarDoc, parseVarReferences, parseDeclaredNames, type VarReference } from './parser.js';
-export { generateCode, generateJs, generateDeclaration, generateTokens } from './generator.js';
+export { generateCode, generateJs, generateCjs, generateDeclaration, generateTokens } from './generator.js';
 export { scanVarNames, scanVarDeclarations, scanCss, scanUsedKeys, scanReferences, type FileReference } from './scanner.js';
 export type { NamingConvention, GeneratorOptions } from './generator.js';
 
 export interface GenerateOptions {
   input: string | string[];
-  /** `.ts`, `.js`/`.mjs`/`.cjs` (plus a `.d.ts`), `.d.ts` for the declarations alone, or `.json` for a W3C design tokens (DTCG) file. */
+  /** `.ts`, `.js`/`.mjs`/`.cjs` (plus a matching `.d.ts`/`.d.mts`/`.d.cts`), `.d.ts` for the declarations alone, or `.json` for a W3C design tokens (DTCG) file. */
   output: string;
   exclude?: string | string[];
   prefix?: string;
@@ -145,8 +145,12 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
 
   const jsExtMatch = /\.(m|c)?js$/i.exec(options.output);
   if (jsExtMatch) {
-    const content = generateJs(names, generatorOptions);
-    const dtsPath = outPath.slice(0, -jsExtMatch[0].length) + '.d.ts';
+    const ext = jsExtMatch[1]?.toLowerCase();
+    // `.cjs` gets CommonJS, `.mjs`/`.js` ESM; the declaration file a module
+    // kind's own extension (`.d.mts`/`.d.cts`/`.d.ts`) so TypeScript pairs them.
+    const content = ext === 'c' ? generateCjs(names, generatorOptions) : generateJs(names, generatorOptions);
+    const dtsExt = ext === 'm' ? '.d.mts' : ext === 'c' ? '.d.cts' : '.d.ts';
+    const dtsPath = outPath.slice(0, -jsExtMatch[0].length) + dtsExt;
     const dtsContent = generateDeclaration(names, generatorOptions);
     return { outPath, content, dtsPath, dtsContent };
   }
