@@ -92,6 +92,7 @@ export const cssVars = {
 - Only `/** */` comments count — plain `/* */` comments (like section headers) are ignored, and the comment must be directly before the declaration (only whitespace in between).
 - The text before the first tag becomes the description; `@deprecated [reason]` is kept, other tags are ignored.
 - If a variable has doc comments in several places, the one in a base block (`:root`/`@theme`/`selectors`) wins over one in a [theme](#theme-values) block.
+- When several declarations carry docs, the winner's doc is used; if the winning declaration has none, the nearest earlier one is kept, so a docless override doesn't erase the documentation.
 - In [design tokens](/guide/design-tokens) output they become `$description` and `$deprecated`.
 
 ## @property syntax typing
