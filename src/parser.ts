@@ -405,22 +405,55 @@ function selectorSegments(text: string, start: number, end: number): Range[] {
   return segments;
 }
 
-// Whether what comes before a matched selector in its segment is only
-// whitespace, or a compound part of the same selector (`.foo:root`). A
-// combinator or whitespace right before it makes it a descendant or a sibling.
-function isCompoundPrefix(pre: string): boolean {
-  const text = pre.trimStart();
-  return text === '' || !/(?:\s|[>+~])$/.test(text);
+// The nearest functional pseudo-class enclosing `position`, as its lower-cased
+// name and the index of its `(` — or null outside one. Only a name preceded by
+// `:` counts (`:is(`, not a bare `foo(`). Positions are read in the masked text,
+// which keeps the ones of the source.
+function enclosingPseudo(masked: string, position: number): { name: string; open: number } | null {
+  let depth = 0;
+  for (let i = position - 1; i >= 0; i--) {
+    const char = masked[i];
+    if (char === ')') depth++;
+    else if (char === '(') {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      let j = i - 1;
+      while (j >= 0 && /[\w-]/.test(masked[j])) j--;
+      return { name: masked[j] === ':' ? masked.slice(j + 1, i).toLowerCase() : '', open: i };
+    } else if (depth === 0 && (char === '{' || char === '}' || char === ';')) {
+      return null;
+    }
+  }
+  return null;
+}
+
+// Whether `position` sits inside `:is()`/`:where()`, where a target may be a
+// valid subject even when its argument ends at `)`, `]` or `,`. An enclosing
+// `:not()`, `:has()` or other functional pseudo-class disqualifies it: the
+// target isn't the subject there.
+function isInsideAllowedPseudo(masked: string, position: number): boolean {
+  let allowed = false;
+  let current = enclosingPseudo(masked, position);
+  while (current) {
+    if (current.name !== 'is' && current.name !== 'where') return false;
+    allowed = true;
+    current = enclosingPseudo(masked, current.open);
+  }
+  return allowed;
 }
 
 // Whether what comes after a matched selector in its segment is made of
 // compound suffixes only: `[data-x]`, `.class`, `#id`, `:pseudo`. A space or a
 // `>`, `+`, `~` at its top level makes the match a descendant or a sibling
-// instead. Trailing whitespace before `{` or `,` isn't a combinator.
-function isCompoundContinuation(post: string): boolean {
+// instead. Trailing whitespace before `{` or `,` isn't a combinator. Inside an
+// allowed `:is()`/`:where()` (see isInsideAllowedPseudo) the `)`, `]` or `,`
+// ending the target's argument is accepted too, while a combinator before it
+// still rejects the target.
+function isCompoundContinuation(post: string, insideAllowed: boolean): boolean {
   const text = post.trimEnd();
   if (text === '') return true;
-  if (!'[.#:'.includes(text[0])) return false;
   let depth = 0;
   let quote: string | null = null;
   for (let i = 0; i < text.length; i++) {
@@ -431,26 +464,45 @@ function isCompoundContinuation(post: string): boolean {
       i += step.consumed - 1;
       continue;
     }
-    if (char === '"' || char === "'") quote = char;
-    else if (char === '(' || char === '[') depth++;
-    else if ((char === ')' || char === ']') && depth > 0) depth--;
-    else if (depth === 0 && /[ >+~\t\n\r]/.test(char)) return false;
+    if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '(' || char === '[') {
+      depth++;
+    } else if (char === ')' || char === ']') {
+      if (depth > 0) depth--;
+      else if (!insideAllowed) return false;
+    } else if (char === ',') {
+      if (depth === 0) return insideAllowed;
+    } else if (depth === 0 && /[ >+~\t\n\r]/.test(char)) {
+      // Whitespace or a combinator after the target: it's the subject only if
+      // nothing but whitespace (and, inside :is()/:where(), the end of its
+      // argument) follows.
+      const rest = text.slice(i);
+      if (/^\s*$/.test(rest)) return true;
+      if (insideAllowed && /^\s*[,)\]]/.test(rest)) return true;
+      return false;
+    }
   }
   return true;
 }
 
 // Whether the selector matched at `position` is the target itself in its
 // selector list, rather than a descendant or a sibling of it: `:root` in
-// `:root .card {` and `.dark` in `.dark .card` are other selectors. An at-rule
-// target (`@theme`) has a prelude rather than a compound selector, so it's
-// always accepted (`@theme inline {`).
+// `:root .card {` and `.dark` in `.dark .card` are other selectors, while
+// `html .dark`, `:where(:root)` and `:is(:root, .x)` are the target. A
+// combinator *before* the target is fine — the target is the subject. An
+// at-rule target (`@theme`) has a prelude rather than a compound selector, so
+// it's always accepted (`@theme inline {`).
 function isTargetSelector(text: string, masked: string, position: number, selector: string, braceIndex: number): boolean {
   if (selector.startsWith('@')) return true;
   const listStart = selectorListStart(masked, position);
   const segment = selectorSegments(text, listStart, braceIndex).find(([start, end]) => position >= start && position <= end);
   if (!segment) return false;
-  const [start, end] = segment;
-  return isCompoundPrefix(text.slice(start, position)) && isCompoundContinuation(text.slice(position + selector.length, end));
+  const [, end] = segment;
+  return isCompoundContinuation(
+    text.slice(position + selector.length, end),
+    isInsideAllowedPseudo(masked, position),
+  );
 }
 
 // Walks every block opened by one of `selectors` in already comment-stripped
