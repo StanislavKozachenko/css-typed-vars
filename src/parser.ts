@@ -756,22 +756,31 @@ export function parseThemedDeclarations(
     else basePositions.set(start, [position]);
   });
   for (const [themeName, themeSelector] of Object.entries(themes)) {
-    const values = new Map<string, string>();
-    themeValues.set(themeName, values);
-    const onProperty = (name: string, value: string, position: number) => {
-      values.set(name, value);
+    const collector = makeDeclarationCollector();
+    themeValues.set(themeName, collector.declarations);
+    const onProperty = (name: string, value: string, position: number, important: boolean, own: boolean) => {
+      // A declaration of the theme block itself outranks one from a rule nested
+      // in it (`&:hover`, `@media (...)`) — which is a fallback, so a name
+      // declared only there still doesn't disappear from the theme.
+      const rank = own
+        ? important ? Rank.Important : Rank.Plain
+        : important ? Rank.ConditionalImportant : Rank.Conditional;
+      if (!collector.add(name, value, rank)) return;
       const doc = docAt(position);
       if (doc) themeDocs.set(name, doc);
     };
-    // The theme's own declarations only: a nested `@media`/`&:hover` shouldn't
-    // override the value the theme sets.
-    const collect = (block: string, offset: number) => forEachOwnProperty(block, onProperty, offset, skipped);
+    const collect = (block: string, offset: number) => {
+      const nested = nestedRanges(block);
+      forEachProperty(block, (name, value, position, important) => {
+        onProperty(name, value, position, important, !inRanges(nested, position - offset));
+      }, offset, skipped);
+    };
     const selector = themeSelector.trim();
     if (/^@media\b/i.test(selector)) {
       forEachMediaBlock(stripped, selector, (mediaBlock, range) => {
         skip.push(range);
         // Nested in a block (`:root { @media (...) { --x: ... } }`), it holds the declarations itself.
-        forEachOwnProperty(mediaBlock, onProperty, range[0], skipped);
+        forEachOwnProperty(mediaBlock, (name, value, position, important) => onProperty(name, value, position, important, true), range[0], skipped);
         forEachSelectorBlock(mediaBlock, BASE_SELECTORS, (block, [innerStart]) => collect(block, range[0] + innerStart));
       });
     } else {
