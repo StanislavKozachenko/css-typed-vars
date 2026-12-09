@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.17.0] - 2026-12-09
+
+### Added
+
+- emit @property-only variables
+
+### Fixed
+
+- keep a space where a comment was
+- keep // in CSS values
+- keep theme variables declared only in nested rules
+- keep !important inside a conditional block
+
+---
+
+
 ## [0.16.3] - 2026-12-09
 
 ### Fixed
