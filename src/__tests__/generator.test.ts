@@ -3,6 +3,7 @@ import ts from 'typescript';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { generateCode, generateDeclaration, generateJs, generateCjs, generateTokens, findKeyCollisions, warnOnCollisions, computeKey, computeKeyPath } from '../generator.js';
 import type { PropertyRule } from '../parser.js';
 
@@ -844,6 +845,78 @@ describe('generateTokens (DTCG JSON)', () => {
   it('ends with a newline and rejects group + prefix', () => {
     expect(generateTokens(['--a'], { declarations: new Map([['--a', '1']]) }).endsWith('}\n')).toBe(true);
     expect(() => generateTokens(['--a-b'], { group: true, prefix: 'x' })).toThrow(/cannot be combined with "prefix"/);
+  });
+});
+
+describe('inherited property names (__proto__, constructor)', () => {
+  it('emits a computed __proto__ key in code and declarations, for every naming', () => {
+    expect(generateCode(['--__proto__'])).toContain("['__proto__']: 'var(--__proto__)',");
+    expect(generateDeclaration(['--__proto__'])).toContain("['__proto__']: 'var(--__proto__)';");
+    expect(generateJs(['--__proto__'], { naming: 'kebab' })).toContain("['__proto__']: 'var(--__proto__)'");
+    const grouped = generateCode(['--__proto__-x'], { group: true });
+    expect(grouped).toContain("['__proto__']: {");
+    expect(grouped).toContain("x: 'var(--__proto__-x)',");
+  });
+
+  it('types the computed key as __proto__', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-typed-vars-proto-types-'));
+    try {
+      writeFileSync(join(dir, 'vars.ts'), generateCode(['--__proto__']));
+      writeFileSync(join(dir, 'use.ts'), [
+        "import { cssVars, type CssVarName } from './vars';",
+        "export const a: 'var(--__proto__)' = cssVars['__proto__'];",
+        "export const b: CssVarName = '__proto__';",
+        '',
+      ].join('\n'));
+      const program = ts.createProgram([join(dir, 'use.ts')], { strict: true, noEmit: true, types: [], target: ts.ScriptTarget.ES2020, lib: ['lib.es2020.d.ts', 'lib.dom.d.ts'] });
+      expect(ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  }, TYPE_CHECK_TIMEOUT);
+
+  it('writes __proto__ as an own token without polluting Object.prototype', () => {
+    const tokens = JSON.parse(generateTokens(['--__proto__-x'], {
+      group: true,
+      declarations: new Map([['--__proto__-x', '1px']]),
+    }));
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(tokens, '__proto__')).toBe(true);
+    expect(tokens['__proto__']).toEqual({ x: { $value: '1px' } });
+  });
+
+  it('does not read inherited names as groups', () => {
+    const tokens = JSON.parse(generateTokens(['--constructor-x', '--toString-y'], {
+      group: true,
+      declarations: new Map([['--constructor-x', '1px'], ['--toString-y', '2px']]),
+    }));
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+    expect(({} as Record<string, unknown>).y).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(tokens, 'constructor')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(tokens, 'toString')).toBe(true);
+    expect(tokens.constructor).toEqual({ x: { $value: '1px' } });
+    expect(tokens.toString).toEqual({ y: { $value: '2px' } });
+  });
+
+  it('keeps constructor/toString/prototype as ordinary keys', () => {
+    const code = generateJs(['--constructor', '--toString', '--prototype']);
+    expect(code).toContain("  constructor: 'var(--constructor)'");
+    expect(code).toContain("  toString: 'var(--toString)'");
+    expect(code).toContain("  prototype: 'var(--prototype)'");
+  });
+
+  it('creates an own cssVars.__proto__ at runtime', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-typed-vars-proto-runtime-'));
+    const file = join(dir, 'vars.mjs');
+    writeFileSync(file, generateJs(['--__proto__']));
+    try {
+      const mod = await import(pathToFileURL(file).href) as { cssVars: Record<string, string> };
+      expect(Object.prototype.hasOwnProperty.call(mod.cssVars, '__proto__')).toBe(true);
+      expect(mod.cssVars['__proto__']).toBe('var(--__proto__)');
+      expect(Object.getPrototypeOf(mod.cssVars)).toBe(Object.prototype);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
