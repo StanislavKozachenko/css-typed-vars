@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.16.2] - 2026-12-09
+
+### Fixed
+
+- take the doc comment from the winning declaration
+- ignore a descendant of :root
+
+### Changed
+
+- match declarations without a lookbehind
+- collect the group warning's lists without copying them
+
+---
+
+
 ## [0.16.1] - 2026-12-08
 
 ### Fixed
