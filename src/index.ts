@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { writeOutput, OutputError } from './write.js';
 import { scanCss, scanUsage, collectVarNames, scanReferences, noFilesMatchedMessage, type FileReference } from './scanner.js';
@@ -101,6 +101,18 @@ interface ComputedOutput {
   dtsContent?: string;
 }
 
+// Whether two paths point at the same file. Real paths are compared
+// case-insensitively where the file system usually is (Windows, macOS) and
+// strictly elsewhere; a path that doesn't exist yet (the output) falls back to
+// `resolve`.
+async function samePath(a: string, b: string): Promise<boolean> {
+  const real = (path: string): Promise<string> => realpath(path).catch(() => resolve(path));
+  const [left, right] = await Promise.all([real(a), real(b)]);
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right;
+}
+
 async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput> {
   assertPruneCompatible(options);
   const scanned = await scanCss(options.input, options.exclude, options.selectors, options.themes);
@@ -108,9 +120,21 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
   // as "no variables" and write an empty output.
   if (scanned.files.length === 0) throw new OutputError(noFilesMatchedMessage('input', options.input));
   const outPath = resolve(options.output);
-  // Generating would replace a stylesheet with code, losing it.
-  if (scanned.files.some((file) => resolve(file) === outPath)) {
-    throw new OutputError(`css-typed-vars: the output "${options.output}" is one of the input files — generating would overwrite it.`);
+  const jsExtMatch = /\.(m|c)?js$/i.exec(options.output);
+  const ext = jsExtMatch?.[1]?.toLowerCase();
+  const dtsPath = jsExtMatch
+    ? outPath.slice(0, -jsExtMatch[0].length) + (ext === 'm' ? '.d.mts' : ext === 'c' ? '.d.cts' : '.d.ts')
+    : undefined;
+  // Generating would replace a stylesheet with code, losing it. Compare real
+  // paths so a case variant or a symlink to an input is refused too, and check
+  // the declaration sidecar written next to a JS output.
+  const targets = dtsPath ? [outPath, dtsPath] : [outPath];
+  for (const file of scanned.files) {
+    for (const target of targets) {
+      if (await samePath(file, target)) {
+        throw new OutputError(`css-typed-vars: the output "${options.output}" is one of the input files — generating would overwrite it.`);
+      }
+    }
   }
   const { declarations, properties } = scanned;
   let names = collectVarNames(scanned);
@@ -150,14 +174,10 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
     return { outPath, content: generateDeclaration(names, generatorOptions) };
   }
 
-  const jsExtMatch = /\.(m|c)?js$/i.exec(options.output);
   if (jsExtMatch) {
-    const ext = jsExtMatch[1]?.toLowerCase();
     // `.cjs` gets CommonJS, `.mjs`/`.js` ESM; the declaration file a module
     // kind's own extension (`.d.mts`/`.d.cts`/`.d.ts`) so TypeScript pairs them.
     const content = ext === 'c' ? generateCjs(names, generatorOptions) : generateJs(names, generatorOptions);
-    const dtsExt = ext === 'm' ? '.d.mts' : ext === 'c' ? '.d.cts' : '.d.ts';
-    const dtsPath = outPath.slice(0, -jsExtMatch[0].length) + dtsExt;
     const dtsContent = generateDeclaration(names, generatorOptions);
     return { outPath, content, dtsPath, dtsContent };
   }

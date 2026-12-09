@@ -169,7 +169,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 |------|-------------|
 | `--config` | Config file to use instead of looking one up in the working directory — see [Config file](#config-file) |
 | `--input` | Glob pattern for CSS/SCSS/Less files (repeatable: `--input "src/**/*.css" --input "lib/**/*.css"`). Globs are relative to the working directory; a glob that matches no file at all is an error (as it is for `--usage` and `--refs-source`) |
-| `--output` | Output file. `.ts` → TypeScript, `.js`/`.mjs`/`.cjs` → JavaScript or CommonJS + a matching `.d.ts`/`.d.mts`/`.d.cts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](#design-tokens-dtcg). Its directories are created as needed; a path that is one of the `--input` files is refused, so a stylesheet is never overwritten |
+| `--output` | Output file. `.ts` → TypeScript, `.js`/`.mjs`/`.cjs` → JavaScript or CommonJS + a matching `.d.ts`/`.d.mts`/`.d.cts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](#design-tokens-dtcg). Its directories are created as needed; a path that is one of the `--input` files is refused (compared by real path, so a different case or a symlink is caught too), so a stylesheet is never overwritten |
 | `--exclude` | Glob pattern for files to exclude (repeatable: `--exclude "**/a/**" --exclude "**/b/**"`). A negated `--input` glob excludes too: `--input "!**/vendor/**"` |
 | `--prefix` | Prefix for generated keys: `--prefix theme` → `themeColorPrimary` |
 | `--naming` | Key naming: `camelCase` (default), `snake`, `kebab`, `constant`, `pascal`. Another spelling of one (`snake_case`, `PascalCase`) is rejected with a hint at the value to use |

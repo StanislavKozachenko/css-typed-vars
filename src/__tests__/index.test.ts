@@ -352,6 +352,43 @@ describe('generate with an output among the input files', () => {
     await expect(checkGenerated({ input, output: input })).rejects.toThrow('is one of the input files');
     expect(await readFile(input, 'utf8')).toBe(':root { --a: 1; }');
   });
+
+  it.skipIf(!['win32', 'darwin'].includes(process.platform))('rejects an output that differs from an input only by case', async () => {
+    const { writeFile, mkdir } = await import('node:fs/promises');
+    const root = await mkdtemp(join(dir, 'case-'));
+    await mkdir(join(root, 'case'));
+    const input = join(root, 'case', 'Input.css');
+    await writeFile(input, ':root { --a: 1; }');
+
+    await expect(generate({ input, output: join(root, 'CASE', 'INPUT.CSS') })).rejects.toThrow('is one of the input files');
+    expect(await readFile(input, 'utf8')).toBe(':root { --a: 1; }');
+  });
+
+  it('rejects a symlinked output that points at an input file', async () => {
+    const { writeFile, symlink } = await import('node:fs/promises');
+    const root = await mkdtemp(join(dir, 'symlink-'));
+    const input = join(root, 'input.css');
+    const link = join(root, 'out.css');
+    await writeFile(input, ':root { --a: 1; }');
+    try {
+      await symlink(input, link, 'file');
+    } catch {
+      return; // symlinks aren't available here (e.g. Windows without the privilege)
+    }
+
+    await expect(generate({ input, output: link })).rejects.toThrow('is one of the input files');
+    expect(await readFile(input, 'utf8')).toBe(':root { --a: 1; }');
+  });
+
+  it("rejects an output whose declaration sidecar is an input file", async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const root = await mkdtemp(join(dir, 'sidecar-'));
+    const input = join(root, 'vars.d.ts');
+    await writeFile(input, ':root { --a: 1; }');
+
+    await expect(generate({ input, output: join(root, 'vars.js') })).rejects.toThrow('is one of the input files');
+    expect(await readFile(input, 'utf8')).toBe(':root { --a: 1; }');
+  });
 });
 
 describe('generate with a .d.ts output', () => {
