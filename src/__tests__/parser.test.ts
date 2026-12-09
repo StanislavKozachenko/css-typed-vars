@@ -359,6 +359,28 @@ describe('parseVarDeclarations', () => {
     expect(parseVarDeclarations(':root { .x {} --y: 2 !important; }').get('--y')).toBe('2');
   });
 
+  it('keeps an !important conditional declaration over a later one without it', () => {
+    const css = ':root { @media (min-width: 1px) { --x: red !important; --x: blue; } }';
+    expect(parseVarDeclarations(css).get('--x')).toBe('red');
+  });
+
+  it('lets a later !important conditional declaration win', () => {
+    const css = ':root { @media (min-width: 1px) { --x: red; --x: blue !important; } }';
+    expect(parseVarDeclarations(css).get('--x')).toBe('blue');
+  });
+
+  it('does not let a conditional !important replace an unconditional value', () => {
+    const css = ':root { --x: white; @media (min-width: 1px) { --x: red !important; } }';
+    expect(parseVarDeclarations(css).get('--x')).toBe('white');
+  });
+
+  it('still marks a conditional !important value as conditional', () => {
+    for (const declarations of ['--x: red !important; --x: blue', '--x: red; --x: blue !important']) {
+      const css = `:root { @media (min-width: 1px) { ${declarations}; } }`;
+      expect(parseThemedDeclarations(css, undefined, {}).conditional.has('--x')).toBe(true);
+    }
+  });
+
   // A regression guard, not a benchmark: a quadratic lookbehind takes ~16 s on
   // this input, the linear scan ~10 ms, so even a slow CI runner stays well
   // under the bound while a regression still trips it.

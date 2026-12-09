@@ -220,6 +220,8 @@ function joinLines(value: string): string {
 export const Rank = {
   /** Only applies under a condition: in an `@media`/`@supports`/`@container`/`@starting-style` rule, or a nested rule. */
   Conditional: 0,
+  /** A conditional declaration flagged `!important`: it still only applies under its condition, but wins among conditional ones. */
+  ConditionalImportant: 0.5,
   /** In a cascade layer (`@layer`, or Tailwind's `@theme`): any unlayered declaration wins over it. */
   Layered: 1,
   Plain: 2,
@@ -593,7 +595,9 @@ function scanDeclarations(
     forEachProperty(block, (name, value, position, important) => {
       if (inRanges(skip, position)) return;
       const isConditional = inRanges(conditional, position) || inRanges(nested, position - bodyStart);
-      onProperty(name, value, position, isConditional ? Rank.Conditional : important ? Rank.Important : layered ? Rank.Layered : Rank.Plain);
+      onProperty(name, value, position, isConditional
+        ? important ? Rank.ConditionalImportant : Rank.Conditional
+        : important ? Rank.Important : layered ? Rank.Layered : Rank.Plain);
     }, bodyStart, skipped);
   });
 }
@@ -789,7 +793,7 @@ export function parseThemedDeclarations(
   for (const [name, doc] of themeDocs) {
     if (!docs.has(name)) docs.set(name, doc);
   }
-  const conditional = new Set([...ranks].filter(([, rank]) => rank === Rank.Conditional).map(([name]) => name));
+  const conditional = new Set([...ranks].filter(([, rank]) => rank < Rank.Layered).map(([name]) => name));
   return { declarations, conditional, ranks, themes: themeValues, docs, skipped: [...skipped] };
 }
 
