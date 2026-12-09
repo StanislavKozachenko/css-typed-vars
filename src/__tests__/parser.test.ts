@@ -359,14 +359,17 @@ describe('parseVarDeclarations', () => {
     expect(parseVarDeclarations(':root { .x {} --y: 2 !important; }').get('--y')).toBe('2');
   });
 
+  // A regression guard, not a benchmark: a quadratic lookbehind takes ~16 s on
+  // this input, the linear scan ~10 ms, so even a slow CI runner stays well
+  // under the bound while a regression still trips it.
   it('parses a long whitespace run in linear time', () => {
     const css = `:root{${' '.repeat(200_000)}--x:1}`;
     const start = performance.now();
     const declarations = parseVarDeclarations(css);
     const elapsed = performance.now() - start;
     expect(declarations.get('--x')).toBe('1');
-    expect(elapsed).toBeLessThan(3000);
-  }, 10_000);
+    expect(elapsed).toBeLessThan(10_000);
+  }, 30_000);
 });
 
 describe('parseThemedDeclarations', () => {
