@@ -201,6 +201,9 @@ export async function scanCss(
   const properties = new Map<string, PropertyRule>();
   const themeValues = new Map(Object.keys(themes).map((theme) => [theme, new Map<string, string>()]));
   const docs = new Map<string, VarDoc>();
+  // The rank of the declaration each kept doc came from, to drop a doc that a
+  // higher-ranked (but docless) winner outranks.
+  const docRanks = new Map<string, Rank>();
   // Names that have a base declaration in some file. A name found only in
   // theme blocks gets its doc from the theme block; every other name's doc
   // follows whichever base declaration wins the merge below.
@@ -217,11 +220,19 @@ export async function scanCss(
       declarations.set(name, value);
       ranks.set(name, rank);
       // The doc has to describe the declaration that won: a losing
-      // declaration's doc (an earlier file's, or a theme block's) is dropped,
-      // and so is one left over from a winner that had none.
+      // declaration's doc (an earlier file's, or a theme block's) is dropped.
+      // A docless winner keeps the nearest earlier winner's doc when it's of
+      // the same rank, so a plain override with no comment doesn't erase the
+      // documentation — but a lower-ranked (conditional) doc doesn't survive a
+      // higher-ranked winner.
       const doc = result.docs.get(name);
-      if (doc) docs.set(name, doc);
-      else docs.delete(name);
+      if (doc) {
+        docs.set(name, doc);
+        docRanks.set(name, rank);
+      } else if ((docRanks.get(name) ?? Rank.Conditional) < rank) {
+        docs.delete(name);
+        docRanks.delete(name);
+      }
     }
     for (const [name, rule] of result.properties) properties.set(name, rule);
     for (const [theme, values] of result.themes) {

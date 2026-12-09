@@ -381,10 +381,10 @@ describe('scanCss doc comments', () => {
     expect(docs.get('--themed')).toEqual({ description: 'Base doc.' });
   });
 
-  it('does not give the winner a loser\'s doc when the winner has none', async () => {
+  it('keeps the nearest earlier doc when the winner has none', async () => {
     const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
     expect(declarations.get('--docless')).toBe('2');
-    expect(docs.has('--docless')).toBe(false);
+    expect(docs.get('--docless')).toEqual({ description: 'Doc A.' });
   });
 
   it('keeps the theme doc for a name declared only in a theme', async () => {
@@ -397,6 +397,45 @@ describe('scanCss doc comments', () => {
     const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
     expect(declarations.get('--plain-later')).toBe('2');
     expect(docs.has('--plain-later')).toBe(false);
+  });
+});
+
+describe('scanCss doc fallback when the winner has none', () => {
+  const run = async (files: Record<string, string>, themes?: Record<string, string>) => {
+    const root = await mkdtemp(join(tmpdir(), 'css-typed-vars-doc-fallback-'));
+    for (const [name, css] of Object.entries(files)) await writeFile(join(root, name), css);
+    try {
+      return await scanCss(`${root}/*.css`, undefined, undefined, themes);
+    } finally {
+      await rm(root, { recursive: true });
+    }
+  };
+
+  it('keeps an earlier base doc when a later docless declaration wins', async () => {
+    const { declarations, docs } = await run({
+      'a.css': ':root { /** Brand color */ --brand: blue; }',
+      'b.css': ':root { --brand: navy; }',
+    });
+    expect(declarations.get('--brand')).toBe('navy');
+    expect(docs.get('--brand')).toEqual({ description: 'Brand color' });
+  });
+
+  it("does not take a losing declaration's doc", async () => {
+    const { declarations, docs } = await run({
+      'a.css': ':root { --brand: blue; }',
+      'b.css': '@media print { :root { /** print brand */ --brand: navy; } }',
+    });
+    expect(declarations.get('--brand')).toBe('blue');
+    expect(docs.has('--brand')).toBe(false);
+  });
+
+  it('keeps the base doc over a later theme doc', async () => {
+    const { declarations, docs } = await run({
+      'a.css': ':root { /** Base brand */ --brand: blue; }',
+      'b.css': '.dark { /** Theme brand */ --brand: navy; }',
+    }, { dark: '.dark' });
+    expect(declarations.get('--brand')).toBe('blue');
+    expect(docs.get('--brand')).toEqual({ description: 'Base brand' });
   });
 });
 
