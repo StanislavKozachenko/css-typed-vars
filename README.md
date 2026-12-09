@@ -570,7 +570,7 @@ export const cssVars = {
 } as const;
 ```
 
-- Theme blocks are kept out of the default value, so `@default` always shows the base (`:root`/`@theme`/`selectors`) value.
+- Theme blocks are kept out of the default value, so `@default` always shows the base (`:root`/`@theme`/`selectors`) value — except a block shared with a base selector (`:root, [data-theme="dark"] { ... }`), which contributes to both. A theme's own declarations are used; a nested `@media`/`&:hover` inside the theme doesn't override them.
 - A variable declared only inside a theme (`--glow` above) is still generated, with just its theme tags.
 - An `@media` theme matches by its prelude, ignoring whitespace and case, whether it wraps the `:root`/`@theme` block or is nested in it (`:root { @media (prefers-color-scheme: dark) { --bg: #000; } }`). Other `@media` blocks are read as before.
 - On the CLI, pass `--theme <name>=<selector>` (repeatable): `--theme dark='[data-theme="dark"]'`.
