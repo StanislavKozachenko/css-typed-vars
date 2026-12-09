@@ -235,6 +235,43 @@ describe('descendants and siblings of a target', () => {
   });
 });
 
+describe('a target inside :is() or :where()', () => {
+  it('reads :where(:root) and :is(:root, .x) as base blocks', () => {
+    expect(parseVarDeclarations(':where(:root) { --a: 1; }').get('--a')).toBe('1');
+    expect(parseVarDeclarations(':is(:root, .x) { --b: 2; }').get('--b')).toBe('2');
+  });
+
+  it('reads a theme selector as an argument of :where()/:is()', () => {
+    const css = ':where(.dark, [data-theme="dark"]) { --bg: #000; }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+  });
+
+  it('reads a target that is the subject with a combinator before it', () => {
+    for (const selector of ['html .dark', ':root .dark']) {
+      const { themes } = parseThemedDeclarations(`${selector} { --bg: #000; }`, undefined, { dark: '.dark' });
+      expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    }
+    expect(parseVarDeclarations('html :root { --a: 1; }').get('--a')).toBe('1');
+  });
+
+  it('still rejects a target followed by a combinator, including inside :is()', () => {
+    expect(parseVarDeclarations(':not(:root) { --a: 1; }').has('--a')).toBe(false);
+    expect(parseVarDeclarations(':is(:root .foo) { --b: 2; }').has('--b')).toBe(false);
+    expect(parseVarDeclarations(':where(:root) .card { --c: 3; }').has('--c')).toBe(false);
+    expect(parseVarDeclarations(':root .card { --d: 4; }').has('--d')).toBe(false);
+    const themed = parseThemedDeclarations('.dark .card { --e: 5; }', undefined, { dark: '.dark' });
+    expect(themed.themes.get('dark')?.size).toBe(0);
+    expect(themed.declarations.has('--e')).toBe(false);
+  });
+
+  it('keeps accepting compound suffixes after the target', () => {
+    expect(parseVarDeclarations(':where(:root).dark { --a: 1; }').get('--a')).toBe('1');
+    expect(parseVarDeclarations(':is(:root)[data-x] { --b: 2; }').get('--b')).toBe('2');
+    expect(parseVarDeclarations(':root:hover { --c: 3; }').get('--c')).toBe('3');
+  });
+});
+
 describe('parseVarDeclarations', () => {
   it('captures the declared value alongside the name', () => {
     const css = `:root { --color-primary: red; --spacing-md: 8px; }`;
