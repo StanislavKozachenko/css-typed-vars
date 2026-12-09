@@ -45,6 +45,17 @@ describe('plugin buildStart', () => {
     expect(await readFile(dts, 'utf8')).toContain("colorPrimary: 'var(--color-primary)'");
     expect(JSON.parse(await readFile(tokens, 'utf8'))).toHaveProperty('colorPrimary');
   });
+
+  it('fails when the input or the prune usage glob matches no files', async () => {
+    await expect(buildStart({ input: join(dir, 'missing', '*.css').replace(/\\/g, '/'), dts: false }))
+      .rejects.toThrow(/no files matched input/);
+    await expect(buildStart({
+      input: join(dir, '*.css').replace(/\\/g, '/'),
+      dts: false,
+      prune: true,
+      usage: join(dir, 'missing', '*.ts').replace(/\\/g, '/'),
+    })).rejects.toThrow(/no files matched usage/);
+  });
 });
 
 describe('plugin buildStart with unchanged output', () => {

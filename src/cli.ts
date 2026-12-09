@@ -57,7 +57,7 @@ Options can also be set in css-typed-vars.config.{js,mjs,cjs,ts,mts,json}; flags
 
 Options:
   --config <file>         Config file to use instead of looking one up
-  --input <glob>          CSS files to scan (repeatable)
+  --input <glob>          CSS files to scan (repeatable; an empty match is an error)
   --output <file>         .ts, .js/.mjs/.cjs (plus a matching .d.ts/.d.mts/.d.cts), .d.ts, or .json
   --exclude <glob>        Files to skip (repeatable)
   --prefix <prefix>       Prefix every generated key
@@ -67,7 +67,7 @@ Options:
   --group                 Nest keys by the first hyphen segment (cssVars.color.primary)
   --helpers               Also emit CssVarRef and getCssVar/setCssVar/withFallback/varName
   --prune                 Drop vars with no cssVars.<key> usage (needs --usage)
-  --usage <glob>          Source files to scan for cssVars usage (repeatable)
+  --usage <glob>          Source files to scan for cssVars usage (repeatable; an empty match is an error)
   --usage-exclude <glob>  Source files to skip in the usage scan (repeatable)
 
 Modes:
@@ -76,7 +76,7 @@ Modes:
   --prune-check           Exit 1 if any var has no cssVars.<key> usage (needs --usage)
   --lint-refs             Exit 1 on var() references to undeclared variables
   --refs-ignore <name>    Name or --prefix-* pattern for --lint-refs to skip (repeatable)
-  --refs-source <glob>    Source files whose var() references --lint-refs checks too (repeatable)
+  --refs-source <glob>    Source files whose var() references --lint-refs checks too (repeatable; an empty match is an error)
   --version, -v           Print the version
   --help, -h              Print this help
 

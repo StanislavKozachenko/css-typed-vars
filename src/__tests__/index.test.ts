@@ -376,14 +376,11 @@ describe('generate with a .d.ts output', () => {
 describe('a glob that matches no files', () => {
   const messages = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.map(([message]) => String(message));
 
-  it('is reported by generate instead of "no CSS custom properties found"', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await generate({ input: [`${dir}/missing/*.css`, `${dir}/missing/*.scss`], output: join(dir, 'missingVars.ts') });
-    const warnings = messages(warn);
-    warn.mockRestore();
-
-    const globs = [`${dir}/missing/*.css`, `${dir}/missing/*.scss`].map((glob) => `"${glob.replace(/\\/g, '/')}"`).join(', ');
-    expect(warnings).toEqual([expect.stringContaining(`no files matched input ${globs} (relative to `)]);
+  it('is an error for generate instead of "no CSS custom properties found"', async () => {
+    const input = [`${dir}/missing/*.css`, `${dir}/missing/*.scss`];
+    await expect(generate({ input, output: join(dir, 'missingVars.ts') }))
+      .rejects.toThrow(/no files matched input .*missing\/\*\.css.*missing\/\*\.scss/);
+    await expect(readFile(join(dir, 'missingVars.ts'), 'utf8')).rejects.toThrow();
   });
 
   it('still reports files without custom properties as such', async () => {
@@ -412,23 +409,14 @@ describe('a glob that matches no files', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('is reported for usage and refsSource', async () => {
+  it('is an error for usage and refsSource too', async () => {
     const { writeFile } = await import('node:fs/promises');
     const input = join(dir, 'unmatched-usage.css');
     await writeFile(input, ':root { --a: 1; }');
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await findUnusedVars({ input, usage: `${dir}/missing/*.ts` });
-    await findUndefinedRefs({ input, refsSource: `${dir}/missing/*.tsx` });
-    await findUndefinedRefs({ input: `${dir}/missing/*.css` });
-    const warnings = messages(warn);
-    warn.mockRestore();
-
-    expect(warnings).toEqual([
-      expect.stringContaining('no files matched usage "'),
-      expect.stringContaining('no files matched refsSource "'),
-      expect.stringContaining('no files matched input "'),
-    ]);
+    await expect(findUnusedVars({ input, usage: `${dir}/missing/*.ts` })).rejects.toThrow(/no files matched usage/);
+    await expect(findUndefinedRefs({ input, refsSource: `${dir}/missing/*.tsx` })).rejects.toThrow(/no files matched refsSource/);
+    await expect(findUndefinedRefs({ input: `${dir}/missing/*.css` })).rejects.toThrow(/no files matched input/);
   });
 });
 
