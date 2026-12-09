@@ -360,6 +360,92 @@ function atRuleRanges(stripped: string, openRegex: RegExp): Range[] {
   return ranges;
 }
 
+// The start of the selector list `position` sits in: just after the last `{`,
+// `}` or `;` before it, or the start of the text. Positions are read in the
+// masked text, which keeps the ones of the stripped text.
+function selectorListStart(masked: string, position: number): number {
+  for (let i = position - 1; i >= 0; i--) {
+    const char = masked[i];
+    if (char === '{' || char === '}' || char === ';') return i + 1;
+  }
+  return 0;
+}
+
+// The `[start, end)` ranges of the selectors in a comma-separated list: a
+// comma inside `()`, `[]` or a quoted string doesn't split it.
+function selectorSegments(text: string, start: number, end: number): Range[] {
+  const segments: Range[] = [];
+  let segmentStart = start;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = start; i < end; i++) {
+    const char = text[i];
+    if (quote) {
+      const step = stepQuote(text, i, quote);
+      if (step.closed) quote = null;
+      i += step.consumed - 1;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (char === '(' || char === '[') depth++;
+    else if ((char === ')' || char === ']') && depth > 0) depth--;
+    else if (char === ',' && depth === 0) {
+      segments.push([segmentStart, i]);
+      segmentStart = i + 1;
+    }
+  }
+  segments.push([segmentStart, end]);
+  return segments;
+}
+
+// Whether what comes before a matched selector in its segment is only
+// whitespace, or a compound part of the same selector (`.foo:root`). A
+// combinator or whitespace right before it makes it a descendant or a sibling.
+function isCompoundPrefix(pre: string): boolean {
+  const text = pre.trimStart();
+  return text === '' || !/(?:\s|[>+~])$/.test(text);
+}
+
+// Whether what comes after a matched selector in its segment is made of
+// compound suffixes only: `[data-x]`, `.class`, `#id`, `:pseudo`. A space or a
+// `>`, `+`, `~` at its top level makes the match a descendant or a sibling
+// instead. Trailing whitespace before `{` or `,` isn't a combinator.
+function isCompoundContinuation(post: string): boolean {
+  const text = post.trimEnd();
+  if (text === '') return true;
+  if (!'[.#:'.includes(text[0])) return false;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quote) {
+      const step = stepQuote(text, i, quote);
+      if (step.closed) quote = null;
+      i += step.consumed - 1;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (char === '(' || char === '[') depth++;
+    else if ((char === ')' || char === ']') && depth > 0) depth--;
+    else if (depth === 0 && /[ >+~\t\n\r]/.test(char)) return false;
+  }
+  return true;
+}
+
+// Whether the selector matched at `position` is the target itself in its
+// selector list, rather than a descendant or a sibling of it: `:root` in
+// `:root .card {` and `.dark` in `.dark .card` are other selectors. An at-rule
+// target (`@theme`) has a prelude rather than a compound selector, so it's
+// always accepted (`@theme inline {`).
+function isTargetSelector(text: string, masked: string, position: number, selector: string, braceIndex: number): boolean {
+  if (selector.startsWith('@')) return true;
+  const listStart = selectorListStart(masked, position);
+  const segment = selectorSegments(text, listStart, braceIndex).find(([start, end]) => position >= start && position <= end);
+  if (!segment) return false;
+  const [start, end] = segment;
+  return isCompoundPrefix(text.slice(start, position)) && isCompoundContinuation(text.slice(position + selector.length, end));
+}
+
 // Walks every block opened by one of `selectors` in already comment-stripped
 // css, calling onBlock with the block's body and its [start, end) range
 // (from just after the opening brace to just after the closing one).
@@ -378,7 +464,8 @@ function forEachSelectorBlock(
     const openRegex = new RegExp(`${escaped}(?![\\w-])[^{]*\\{`, 'g');
     let match: RegExpExecArray | null;
     while ((match = openRegex.exec(masked))) {
-      if (!stripped.startsWith(selector, match.index)) {
+      const braceIndex = match.index + match[0].length - 1;
+      if (!stripped.startsWith(selector, match.index) || !isTargetSelector(stripped, masked, match.index, selector, braceIndex)) {
         openRegex.lastIndex = match.index + 1;
         continue;
       }
