@@ -308,6 +308,28 @@ describe('parseVarDeclarations', () => {
     const css = `:root { --color-primary: red }`;
     expect(parseVarDeclarations(css).get('--color-primary')).toBe('red');
   });
+
+  it('finds consecutive declarations and ones after a nested rule', () => {
+    expect(parseVarDeclarations(':root{--a:1;--b:2}')).toEqual(new Map([['--a', '1'], ['--b', '2']]));
+    expect(parseVarDeclarations(':root { .x {} --y: 2 }')).toEqual(new Map([['--y', '2']]));
+  });
+
+  it('does not mistake a brace in a value for a nested rule', () => {
+    expect(parseVarDeclarations(':root { --x: {a:1}; --b: 2 }')).toEqual(new Map([['--x', '{a:1}'], ['--b', '2']]));
+  });
+
+  it('keeps !important working after a nested rule', () => {
+    expect(parseVarDeclarations(':root { .x {} --y: 2 !important; }').get('--y')).toBe('2');
+  });
+
+  it('parses a long whitespace run in linear time', () => {
+    const css = `:root{${' '.repeat(200_000)}--x:1}`;
+    const start = performance.now();
+    const declarations = parseVarDeclarations(css);
+    const elapsed = performance.now() - start;
+    expect(declarations.get('--x')).toBe('1');
+    expect(elapsed).toBeLessThan(3000);
+  }, 10_000);
 });
 
 describe('parseThemedDeclarations', () => {

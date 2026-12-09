@@ -259,7 +259,10 @@ function unescapeName(written: string): string | null {
 // A custom-property name where a declaration can start: at the start of the
 // text, or after a `{`, `;` or `}`. Anything else before it makes it selector
 // text — the `--active:` of a nested `&--active:hover {`, or of `.btn--active:focus {`.
-const DECLARATION_NAME = new RegExp(`(?<=(?:^|[{;}])\\s*)${WRITTEN_NAME}(?=\\s*:)`, 'g');
+// The delimiter and the whitespace are captured as part of the match rather
+// than looked behind: a lookbehind of variable length makes the scan quadratic
+// on a long run of whitespace.
+const DECLARATION = new RegExp(`(?:^|[;{}])(\\s*)(${WRITTEN_NAME})(?=\\s*:)`, 'g');
 
 // Calls onProperty for each custom-property declaration in block, with its
 // position in the enclosing text (`offset` is where the block starts). A name
@@ -271,16 +274,20 @@ function forEachProperty(
   skipped?: Set<string>,
 ): void {
   const masked = maskInert(block);
-  for (const prop of masked.matchAll(DECLARATION_NAME)) {
-    const name = unescapeName(prop[0]);
+  for (const prop of masked.matchAll(DECLARATION)) {
+    const written = prop[2];
+    const name = unescapeName(written);
     if (name === null) {
-      skipped?.add(prop[0]);
+      skipped?.add(written);
       continue;
     }
-    const colonIndex = block.indexOf(':', prop.index + prop[0].length);
+    // Where the name starts: the match also covers the delimiter and the
+    // whitespace before the name.
+    const nameIndex = prop.index + prop[0].length - written.length;
+    const colonIndex = block.indexOf(':', nameIndex + written.length);
     const value = extractValue(block, colonIndex + 1);
     const important = IMPORTANT.test(value);
-    onProperty(name, important ? value.replace(IMPORTANT, '') : value, offset + prop.index, important);
+    onProperty(name, important ? value.replace(IMPORTANT, '') : value, offset + nameIndex, important);
   }
 }
 
