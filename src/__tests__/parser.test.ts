@@ -341,6 +341,28 @@ describe('parseVarDeclarations', () => {
     expect(parseVarDeclarations(css).get('--color-primary')).toBe('red');
   });
 
+  it('keeps // inside a plain CSS value, and no longer treats what follows as a comment', () => {
+    const css = ':root { --cdn: //cdn.example.com; --after: 1 }';
+    const declarations = parseVarDeclarations(css, undefined, 'css');
+    expect(declarations.get('--cdn')).toBe('//cdn.example.com');
+    expect(declarations.get('--after')).toBe('1');
+  });
+
+  it('still reads // as a line comment in SCSS and Less', () => {
+    const css = ':root { --cdn: //cdn.example.com; --after: 1 }';
+    for (const syntax of ['scss', 'less'] as const) {
+      const declarations = parseVarDeclarations(css, undefined, syntax);
+      expect(declarations.get('--cdn')).not.toBe('//cdn.example.com');
+      expect(declarations.has('--after')).toBe(false);
+    }
+  });
+
+  it('defaults to the SCSS behavior', () => {
+    const css = ':root { --cdn: //cdn.example.com; --after: 1 }';
+    expect(parseVarDeclarations(css)).toEqual(parseVarDeclarations(css, undefined, 'scss'));
+    expect(parseVarNames(css)).toEqual(parseVarNames(css, undefined, 'scss'));
+  });
+
   it('handles a declaration at the end of a block with no trailing semicolon', () => {
     const css = `:root { --color-primary: red }`;
     expect(parseVarDeclarations(css).get('--color-primary')).toBe('red');
