@@ -303,21 +303,73 @@ function readAccess(text: string, from: number): { key: string; end: number } | 
   return { key: match[1] ?? match[3], end: ACCESS_RE.lastIndex };
 }
 
-// A computed access, which names no single key: `[key]`, `?.[key]`.
-const COMPUTED_RE = /\s*(?:\?\.\s*)?\[/y;
-// What makes the object after it enumerated: a spread (`...cssVars`) or
-// `Object.keys(`/`Object.values(`/`Object.entries(`.
-const ENUMERATED_RE = /(?:\.\.\.|\bObject\s*\.\s*(?:keys|values|entries)\s*\(\s*)$/;
-// `typeof cssVars[K]` is a type, not a use.
+// `typeof cssVars[K]` / `typeof cssVars` is a type, not a use.
 const TYPE_QUERY_RE = /\btypeof\s+$/;
+// A declaration whose binding is the object itself (`export const cssVars =`,
+// `export declare const cssVars:`) — not a use of it.
+const DECLARATION_BEFORE_RE = /(?:^|[;{}\n])\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+$/;
 
-// Whether the object at `[start, end)` is used in a way that can reach any of
-// its keys: indexed with something other than a literal, spread or enumerated.
-function isWholeUse(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 40), start);
-  if (ENUMERATED_RE.test(before)) return true;
-  COMPUTED_RE.lastIndex = end;
-  return COMPUTED_RE.test(text) && !TYPE_QUERY_RE.test(before);
+// Whether the mention at `[start, end)` is the binding of an import/export
+// clause (`import { cssVars }`, `export { cssVars as x }`, `export type { ... }`,
+// or `import cssVars from`), which doesn't use the object.
+function isSpecifier(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start);
+  const openBrace = before.lastIndexOf('{');
+  if (openBrace !== -1 && !before.slice(openBrace).includes('}')) {
+    // `import [default, ] {` / `export [type] {` — not `export default { ... }`.
+    if (/(?:^|[;{}\n])\s*(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?$/.test(before.slice(0, openBrace))) return true;
+  }
+  return /(?:^|[;{}\n])\s*import\s+(?:type\s+)?$/.test(before) && /^\s*(?:,|\bfrom\b)/.test(text.slice(end));
+}
+
+function isDeclaration(text: string, start: number, end: number): boolean {
+  return DECLARATION_BEFORE_RE.test(text.slice(0, start)) && /^\s*[:=]/.test(text.slice(end));
+}
+
+// Text with the content of quoted strings and comments blanked out (positions
+// kept), so a `cssVars` that only appears there — a module path (`'./cssVars'`),
+// a log message, a comment — isn't read as a whole-object use of the binding.
+// Comments are blanked too so an apostrophe in one (`// don't`) can't be taken
+// for the start of a string and hide the code after it.
+function maskStringContent(text: string): string {
+  const parts: string[] = [];
+  let keptFrom = 0;
+  const blank = (start: number, end: number): void => {
+    if (start > keptFrom) parts.push(text.slice(keptFrom, start));
+    parts.push(' '.repeat(Math.max(0, end - start)));
+    keptFrom = end;
+  };
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i];
+    if (char === '/' && text[i + 1] === '/') {
+      const newline = text.indexOf('\n', i);
+      const end = newline === -1 ? text.length : newline;
+      blank(i, end);
+      i = end;
+    } else if (char === '/' && text[i + 1] === '*') {
+      const close = text.indexOf('*/', i + 2);
+      const end = close === -1 ? text.length : close + 2;
+      blank(i, end);
+      i = end;
+    } else if (char === '"' || char === "'" || char === '`') {
+      let end = i + 1;
+      while (end < text.length) {
+        if (text[end] === '\\') {
+          end += 2;
+          continue;
+        }
+        if (text[end] === char) break;
+        end++;
+      }
+      blank(i + 1, Math.min(end, text.length));
+      i = end + 1;
+    } else {
+      i++;
+    }
+  }
+  if (keptFrom < text.length) parts.push(text.slice(keptFrom));
+  return parts.join('');
 }
 
 export interface CssVarsUsage {
@@ -346,12 +398,28 @@ const PATTERN_KEY_RE = /^\s*(?:([\p{ID_Start}_$][\p{ID_Continue}$]*)|(['"`])((?:
 function readPatternKeys(text: string, at: number): string[] {
   let i = at - 1;
   while (i >= 0 && /\s/.test(text[i])) i--;
-  if (text[i] !== '=') return [];
+  // An assignment, not `==`, `!=`, `<=` or `>=`.
+  if (text[i] !== '=' || '=!<>'.includes(text[i - 1])) return [];
   i--;
   while (i >= 0 && /\s/.test(text[i])) i--;
-  if (text[i] !== '}') return [];
+  if (text[i] !== '}') {
+    // A type annotation may sit between the pattern and `=`:
+    // `const { a }: Props = cssVars`. Step back over it, without crossing a
+    // statement boundary, to the pattern's closing brace.
+    let j = i;
+    while (j >= 0 && !/[;{}\n]/.test(text[j]) && text[j] !== ':') j--;
+    if (j < 0 || text[j] !== ':') return [];
+    j--;
+    while (j >= 0 && /\s/.test(text[j])) j--;
+    if (text[j] !== '}') return [];
+    i = j;
+  }
   const open = text.lastIndexOf('{', i);
   if (open === -1) return [];
+  // A type literal (`: { x: number }`) is preceded by `:`, not a binding keyword.
+  let before = open - 1;
+  while (before >= 0 && /\s/.test(text[before])) before--;
+  if (before >= 0 && (text[before] === ':' || text[before] === '<')) return [];
   const body = text.slice(open + 1, i);
   if (body.includes('}')) return [];
   const keys: string[] = [];
@@ -363,6 +431,7 @@ function readPatternKeys(text: string, at: number): string[] {
 }
 
 function extractUsage(text: string, into: CssVarsUsage): void {
+  const masked = maskStringContent(text);
   for (const root of text.matchAll(rootPattern(text))) {
     const first = readAccess(text, root.index + root[0].length);
     const second = first && readAccess(text, first.end);
@@ -370,7 +439,16 @@ function extractUsage(text: string, into: CssVarsUsage): void {
     // From one of its groups (`const { a } = cssVars.color`): like `cssVars.color.a`.
     const destructured = second ? [] : readPatternKeys(text, root.index);
     if (!first) {
-      if (destructured.length === 0 && isWholeUse(text, root.index, root.index + root[0].length)) into.whole = true;
+      // A bare mention uses the object as a whole (`console.log(cssVars)`,
+      // `const x = cssVars`, `cssVars[key]`) — unless it's only a binding (an
+      // import/export specifier or a declaration), a `typeof` type query, or
+      // part of a string.
+      if (destructured.length === 0 && masked[root.index] !== ' '
+        && !TYPE_QUERY_RE.test(text.slice(Math.max(0, root.index - 40), root.index))
+        && !isSpecifier(text, root.index, root.index + root[0].length)
+        && !isDeclaration(text, root.index, root.index + root[0].length)) {
+        into.whole = true;
+      }
       for (const key of destructured) {
         into.keys.add(key);
         into.wholeKeys.add(key);

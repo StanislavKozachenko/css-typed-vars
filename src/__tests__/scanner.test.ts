@@ -649,6 +649,64 @@ describe('scanUsage of the object as a whole', () => {
   });
 });
 
+describe('scanUsage of bare mentions and typed patterns', () => {
+  let dir: string;
+  const whole = async (name: string, text: string) => {
+    await writeFile(join(dir, name), text);
+    return (await scanUsage(`${dir}/${name}`)).whole;
+  };
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-bare-'));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('reads a type annotation between an object pattern and the assignment', async () => {
+    await writeFile(join(dir, 'typed.ts'), 'const { colorPrimary }: Props = cssVars;');
+    const { keys, wholeKeys } = await scanUsage(`${dir}/typed.ts`);
+    expect([...keys]).toEqual(['colorPrimary']);
+    expect([...wholeKeys]).toEqual(['colorPrimary']);
+  });
+
+  it.each([
+    ['console.log(cssVars);'],
+    ['JSON.stringify(cssVars);'],
+    ['for (const k in cssVars) {}'],
+    ['Reflect.get(cssVars, k);'],
+    ['const { [k]: v } = cssVars;'],
+    ['const value = cssVars;'],
+    ['export default cssVars;'],
+    ['const wrapped = { cssVars };'],
+  ])('treats %s as a whole use', async (text) => {
+    expect(await whole('bare.ts', text)).toBe(true);
+  });
+
+  it.each([
+    ["import { cssVars } from './vars';"],
+    ["import Default, { cssVars } from './vars';"],
+    ["import cssVars from './vars';"],
+    ["export { cssVars } from './vars';"],
+    ["export type { cssVars } from './vars';"],
+    ['type Value = typeof cssVars;'],
+    ['export const cssVars = { a: 1 } as const;'],
+    ['export declare const cssVars: { a: number };'],
+  ])('does not treat %s as a whole use', async (text) => {
+    expect(await whole('binding.ts', text)).toBe(false);
+  });
+
+  it('ignores a cssVars that only appears inside a string or a comment', async () => {
+    expect(await whole('string.ts', "import { tokens } from './cssVars';\nconst name = 'cssVars';\n")).toBe(false);
+    expect(await whole('comment-only.ts', '// call cssVars here\nconst x = 1;\n')).toBe(false);
+  });
+
+  it("doesn't let an apostrophe in a comment hide a later bare use", async () => {
+    expect(await whole('comment.ts', "// don't forget\nconsole.log(cssVars);\n")).toBe(true);
+  });
+});
+
 describe('non-ASCII and escaped names', () => {
   let dir: string;
 

@@ -191,8 +191,8 @@ css-typed-vars: pruned 2 unused variable(s): --legacy-shadow, --old-radius
 
 This is a textual scan, not a full parser, so it has limitations worth knowing:
 
-- Destructuring is read one level deep — `const { colorPrimary, gap: g } = cssVars`, or `const { primary } = cssVars.color` with `--group` — but not a nested pattern (`{ color: { primary } }`), a `...rest` element or a destructured function parameter.
-- When the object is used as a whole — indexed with a computed key (`cssVars[key]`), spread (`{ ...cssVars }`) or enumerated (`Object.keys(cssVars)`, `Object.values`, `Object.entries`) — any variable may be in use, so nothing is pruned or reported. The same goes for one group with `--group`: `cssVars.color[shade]` keeps the whole `color` group.
+- Destructuring is read one level deep — `const { colorPrimary, gap: g } = cssVars`, or `const { primary } = cssVars.color` with `--group` — including with a type annotation after the pattern (`const { colorPrimary }: Props = cssVars`). A nested pattern (`{ color: { primary } }`), a `...rest` element and a destructured function parameter aren't read.
+- When the object is used as a whole — passed as a bare value (`console.log(cssVars)`, `JSON.stringify(cssVars)`, `for (const k in cssVars)`, `Reflect.get(cssVars, k)`, `const all = cssVars`), indexed with a computed key (`cssVars[key]`), spread (`{ ...cssVars }`) or enumerated (`Object.keys(cssVars)`, `Object.values`, `Object.entries`) — any variable may be in use, so nothing is pruned or reported. The same goes for one group with `--group`: `cssVars.color[shade]` keeps the whole `color` group.
 - A renamed import (`import { cssVars as vars } from './cssVars'`) is followed within the file that declares it, but not a re-export under another name or an assignment (`const v = cssVars`).
 - A match inside a comment or string still counts as "used".
 
