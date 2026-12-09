@@ -184,6 +184,57 @@ describe('parseVarNames', () => {
   });
 });
 
+describe('descendants and siblings of a target', () => {
+  it.each([
+    [':root .child'],
+    [':root > .child'],
+    [':root + .child'],
+    [':root ~ .child'],
+    [':root\t.child'],
+    [':root\n.child'],
+  ])('does not read %s as a :root block', (selector) => {
+    const css = `:root { --bg: white; } ${selector} { --card-bg: black; }`;
+    const declarations = parseVarDeclarations(css);
+    expect(declarations.get('--bg')).toBe('white');
+    expect(declarations.has('--card-bg')).toBe(false);
+    expect(parseVarNames(css)).toEqual(['--bg']);
+  });
+
+  it('keeps accepting an @theme prelude, as before', () => {
+    expect(parseVarNames('@theme .child { --x: 1px; }')).toEqual(['--x']);
+    expect(parseVarNames('@theme inline { --y: 2px; }')).toEqual(['--y']);
+  });
+
+  it('does not read a descendant of a theme selector as the theme block', () => {
+    const css = '.dark { --dark-bg: #111; } .dark .card { --card-bg: #000; }';
+    const { declarations, themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')).toEqual(new Map([['--dark-bg', '#111']]));
+    expect(declarations.size).toBe(0);
+  });
+
+  it('accepts a target that is one selector of a list', () => {
+    const css = ':root { --bg: white; } :root, .dark .card { --on-root: 1px; }';
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--bg', 'white'], ['--on-root', '1px']]));
+  });
+
+  it('rejects a target that only has a descendant in the list', () => {
+    const css = ':root { --bg: white; } :root .card, .dark { --card-only: 1px; }';
+    expect(parseVarDeclarations(css)).toEqual(new Map([['--bg', 'white']]));
+  });
+
+  it('accepts a target with compound suffixes', () => {
+    expect(parseVarDeclarations(':root[data-theme="dark"] { --a: 1; }').get('--a')).toBe('1');
+    expect(parseVarDeclarations(':root.dark { --b: 2; }').get('--b')).toBe('2');
+    expect(parseVarDeclarations('.foo:root { --c: 3; }').get('--c')).toBe('3');
+    expect(parseVarDeclarations(':root:hover { --d: 4; }').get('--d')).toBe('4');
+  });
+
+  it('does not lose a block found by two selectors', () => {
+    const css = ':root, .dark { --shared: 1px; }';
+    expect(parseVarDeclarations(css, ['.dark'])).toEqual(new Map([['--shared', '1px']]));
+  });
+});
+
 describe('parseVarDeclarations', () => {
   it('captures the declared value alongside the name', () => {
     const css = `:root { --color-primary: red; --spacing-md: 8px; }`;

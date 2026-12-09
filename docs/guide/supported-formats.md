@@ -10,7 +10,7 @@ description: "What css-typed-vars reads: CSS, SCSS and Less, :root and custom se
 | SCSS | `.scss` |
 | Less | `.less` |
 
-By default, variables are scanned from `:root {}` blocks (including attribute selectors like `:root[data-theme="dark"]`) and Tailwind CSS v4's `@theme {}` blocks. Use the `selectors` option to also pick up variables from other selectors such as `.dark` or `[data-theme="dark"]` — see [Naming conventions](/guide/naming-conventions) and the [CLI](/guide/cli)/[Plugin](/guide/plugin) option tables for how to pass it.
+By default, variables are scanned from `:root {}` blocks (including attribute selectors like `:root[data-theme="dark"]`) and Tailwind CSS v4's `@theme {}` blocks. Use the `selectors` option to also pick up variables from other selectors such as `.dark` or `[data-theme="dark"]` — see [Naming conventions](/guide/naming-conventions) and the [CLI](/guide/cli)/[Plugin](/guide/plugin) option tables for how to pass it. A descendant or sibling of a selector isn't its block: `:root .card {}` doesn't count as `:root`, and `.dark .card {}` doesn't count as the `.dark` theme.
 
 Names aren't limited to ASCII: `--café` becomes `cssVars.café`, and a name that doesn't make an identifier gets a quoted key (`--🎨` → `cssVars['🎨']`). A name written with an escape is read as the name it stands for (`--\31 0` is `--10`); one that can't be written without the escape (`--a\:b`) is skipped with a warning.
 
