@@ -145,12 +145,13 @@ export interface ScannedCss {
 }
 
 // Every var name found, sorted — base declarations plus any declared only
-// inside a theme block.
+// inside a theme block, or registered by an `@property` rule alone.
 export function collectVarNames(scanned: ScannedCss): string[] {
   const names = new Set(scanned.declarations.keys());
   for (const values of scanned.themes.values()) {
     for (const name of values.keys()) names.add(name);
   }
+  for (const name of scanned.properties.keys()) names.add(name);
   return [...names].sort();
 }
 
@@ -268,8 +269,7 @@ export async function scanVarNames(
   exclude?: string | string[],
   selectors?: string[],
 ): Promise<string[]> {
-  const declarations = await scanVarDeclarations(patterns, exclude, selectors);
-  return [...declarations.keys()].sort();
+  return collectVarNames(await scanCss(patterns, exclude, selectors));
 }
 
 // Matches `cssVars.foo` (dot access) and `cssVars['foo']`/`cssVars["foo"]` (bracket
