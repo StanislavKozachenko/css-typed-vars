@@ -1,5 +1,12 @@
 type Range = [start: number, end: number];
 
+/**
+ * The stylesheet syntax, which decides whether `//` starts a line comment:
+ * in plain CSS it doesn't (`--cdn: //cdn.example.com` is a value), while SCSS
+ * and Less use it as one.
+ */
+export type CssSyntax = 'css' | 'scss' | 'less';
+
 interface QuoteStep {
   consumed: number;
   closed: boolean;
@@ -27,11 +34,11 @@ interface StrippedCss {
   comments: Range[];
 }
 
-function stripComments(text: string): string {
-  return stripCommentsWithMap(text).text;
+function stripComments(text: string, syntax: CssSyntax = 'scss'): string {
+  return stripCommentsWithMap(text, syntax).text;
 }
 
-function stripCommentsWithMap(text: string): StrippedCss {
+function stripCommentsWithMap(text: string, syntax: CssSyntax = 'scss'): StrippedCss {
   const removed: StrippedCss['removed'] = [];
   const comments: Range[] = [];
   // The kept spans are collected and joined once. Appending a character at a
@@ -87,7 +94,7 @@ function stripCommentsWithMap(text: string): StrippedCss {
       continue;
     }
 
-    if (char === '/' && text[i + 1] === '/' && text[i - 1] !== ':') {
+    if (syntax !== 'css' && char === '/' && text[i + 1] === '/' && text[i - 1] !== ':') {
       const nl = text.indexOf('\n', i);
       const end = nl === -1 ? text.length : nl;
       drop(i, end);
@@ -583,9 +590,11 @@ function scanDeclarations(
   selectors: string[] | undefined,
   onProperty: OnProperty,
   skip: Range[] = [],
-  stripped = stripComments(css),
+  stripped?: string,
   skipped?: Set<string>,
+  syntax: CssSyntax = 'scss',
 ): void {
+  stripped ??= stripComments(css, syntax);
   const conditional = conditionalRanges(stripped);
   const layers = layerRanges(stripped);
   forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart], selector) => {
@@ -622,18 +631,18 @@ function makeDeclarationCollector(): {
   return { declarations, ranks, add };
 }
 
-export function parseVarNames(css: string, selectors?: string[]): string[] {
+export function parseVarNames(css: string, selectors?: string[], syntax: CssSyntax = 'scss'): string[] {
   const names = new Set<string>();
-  scanDeclarations(css, selectors, (name) => names.add(name));
+  scanDeclarations(css, selectors, (name) => names.add(name), [], undefined, undefined, syntax);
   return [...names];
 }
 
 // The last declaration for a given name wins, in source order — short of one
 // with a lower rank than an earlier one (see Rank): a conditional one doesn't
 // replace an unconditional one, nor a layered one an unlayered one.
-export function parseVarDeclarations(css: string, selectors?: string[]): Map<string, string> {
+export function parseVarDeclarations(css: string, selectors?: string[], syntax: CssSyntax = 'scss'): Map<string, string> {
   const { declarations, add } = makeDeclarationCollector();
-  scanDeclarations(css, selectors, (name, value, _position, rank) => add(name, value, rank));
+  scanDeclarations(css, selectors, (name, value, _position, rank) => add(name, value, rank), [], undefined, undefined, syntax);
   return declarations;
 }
 
@@ -735,8 +744,9 @@ export function parseThemedDeclarations(
   css: string,
   selectors: string[] | undefined,
   themes: Record<string, string>,
+  syntax: CssSyntax = 'scss',
 ): ThemedDeclarations {
-  const strippedCss = stripCommentsWithMap(css);
+  const strippedCss = stripCommentsWithMap(css, syntax);
   const stripped = strippedCss.text;
   const docAt = makeDocReader(css, strippedCss);
   const themeDocs = new Map<string, VarDoc>();
@@ -798,7 +808,7 @@ export function parseThemedDeclarations(
     if (!add(name, value, rank)) return;
     const doc = docAt(position);
     if (doc) docs.set(name, doc);
-  }, skip, stripped, skipped);
+  }, skip, stripped, skipped, syntax);
   for (const [name, doc] of themeDocs) {
     if (!docs.has(name)) docs.set(name, doc);
   }
@@ -821,8 +831,8 @@ const PROPERTY_DESCRIPTORS = [
 // Parses `@property --name { syntax: '...'; inherits: ...; initial-value: ...; }`
 // rules, as registered via the CSS Properties and Values API. Last rule for a
 // given name wins, matching parseVarDeclarations' convention.
-export function parsePropertyRules(css: string): Map<string, PropertyRule> {
-  const stripped = stripComments(css);
+export function parsePropertyRules(css: string, syntax: CssSyntax = 'scss'): Map<string, PropertyRule> {
+  const stripped = stripComments(css, syntax);
   const rules = new Map<string, PropertyRule>();
   const maskedCss = maskInert(stripped);
   const openRegex = new RegExp(`@property\\s+(${NAME})\\s*\\{`, 'g');
@@ -890,8 +900,8 @@ export interface VarReference {
 const CSS_REF_RE = new RegExp(`\\bvar\\(\\s*(${NAME})\\s*(?:(,)|\\))`, 'gi');
 
 // Every `var(--name)` reference in css, outside comments and quoted strings.
-export function parseVarReferences(css: string): VarReference[] {
-  const stripped = stripCommentsWithMap(css);
+export function parseVarReferences(css: string, syntax: CssSyntax = 'scss'): VarReference[] {
+  const stripped = stripCommentsWithMap(css, syntax);
   const masked = maskQuotedContent(stripped.text);
   const lineStarts = lineStartsOf(css);
   const refs: VarReference[] = [];
@@ -945,8 +955,8 @@ const PROPERTY_NAME_RE = new RegExp(`@property\\s+(${NAME})`, 'g');
 
 // Every custom property name declared anywhere in css — in any block, not just
 // the scanned selectors — plus every `@property`-registered name.
-export function parseDeclaredNames(css: string): Set<string> {
-  const masked = maskQuotedContent(stripComments(css));
+export function parseDeclaredNames(css: string, syntax: CssSyntax = 'scss'): Set<string> {
+  const masked = maskQuotedContent(stripComments(css, syntax));
   const names = new Set<string>();
   // Lenient about what precedes a name (`@apply [--gap:4px]` counts), short of
   // selector text: `.btn--active:hover`, or a nested `&--active:hover`.

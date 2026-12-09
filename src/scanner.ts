@@ -2,10 +2,19 @@ import { readFile } from 'node:fs/promises';
 import { dirname, posix, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
-import { parseThemedDeclarations, type ThemedDeclarations, Rank, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
+import { parseThemedDeclarations, type ThemedDeclarations, Rank, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type CssSyntax, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
 
 function normalizePatterns(patterns: string | string[]): string[] {
   return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
+}
+
+// The syntax a file is written in, from its extension. Anything unrecognized
+// is read as SCSS: `//` is a line comment there, as it has always been.
+function syntaxFor(file: string): CssSyntax {
+  const lower = file.toLowerCase();
+  if (lower.endsWith('.css')) return 'css';
+  if (lower.endsWith('.less')) return 'less';
+  return 'scss';
 }
 
 // Orders a glob's matches: a directory's files before its subdirectories',
@@ -153,10 +162,11 @@ type ParsedFile = ThemedDeclarations & { properties: Map<string, PropertyRule> }
 const parsedFiles = new Map<string, { css: string; options: string; parsed: ParsedFile }>();
 
 function parseFile(file: string, css: string, selectors: string[] | undefined, themes: Record<string, string>): ParsedFile {
-  const options = JSON.stringify([selectors ?? [], Object.entries(themes)]);
+  const syntax = syntaxFor(file);
+  const options = JSON.stringify([selectors ?? [], Object.entries(themes), syntax]);
   const cached = parsedFiles.get(file);
   if (cached && cached.css === css && cached.options === options) return cached.parsed;
-  const parsed = { ...parseThemedDeclarations(css, selectors, themes), properties: parsePropertyRules(css) };
+  const parsed = { ...parseThemedDeclarations(css, selectors, themes, syntax), properties: parsePropertyRules(css, syntax) };
   parsedFiles.set(file, { css, options, parsed });
   return parsed;
 }
@@ -492,8 +502,6 @@ export async function scanReferences(
   exclude?: string | string[],
   source = false,
 ): Promise<{ references: FileReference[]; declared: Set<string>; files: string[] }> {
-  const parseReferences = source ? parseSourceVarReferences : parseVarReferences;
-  const parseDeclared = source ? parseSourceDeclaredNames : parseDeclaredNames;
   const files = (await findFiles(patterns, exclude)).sort();
   const perFile = await Promise.all(
     files.map(async (file) => {
@@ -509,8 +517,11 @@ export async function scanReferences(
   const declared = new Set<string>();
   for (const result of perFile) {
     if (!result) continue;
-    for (const ref of parseReferences(result.css)) references.push({ ...ref, file: result.file });
-    for (const name of parseDeclared(result.css)) declared.add(name);
+    const syntax = syntaxFor(result.file);
+    const refs = source ? parseSourceVarReferences(result.css) : parseVarReferences(result.css, syntax);
+    const names = source ? parseSourceDeclaredNames(result.css) : parseDeclaredNames(result.css, syntax);
+    for (const ref of refs) references.push({ ...ref, file: result.file });
+    for (const name of names) declared.add(name);
   }
   return { references, declared, files };
 }

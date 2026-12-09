@@ -46,6 +46,30 @@ const twoTargets = JSON.stringify([
   { input: 'b/*.css', output: 'b/vars.ts', naming: 'snake' },
 ]);
 
+describe('CSS vs SCSS line comments', () => {
+  it('keeps // in a .css value', async () => {
+    const { cwd, status } = await runCli({
+      'styles/a.css': ':root { --cdn: //cdn.example.com; }',
+    }, ['--input', 'styles/*.css', '--output', 'vars.ts']);
+    expect(status).toBe(0);
+    const vars = await readFile(join(cwd, 'vars.ts'), 'utf8');
+    expect(vars).toContain("cdn: 'var(--cdn)'");
+    expect(vars).toContain('@default //cdn.example.com');
+  });
+
+  it('strips a // comment in a .scss file', async () => {
+    const { cwd, status } = await runCli({
+      'styles/a.scss': ':root {\n  --color: red; // comment\n  --after: 1px;\n}',
+    }, ['--input', 'styles/*.scss', '--output', 'vars.ts']);
+    expect(status).toBe(0);
+    const vars = await readFile(join(cwd, 'vars.ts'), 'utf8');
+    expect(vars).toContain("color: 'var(--color)'");
+    expect(vars).toContain("after: 'var(--after)'");
+    expect(vars).toContain('@default red');
+    expect(vars).not.toContain('comment');
+  });
+});
+
 describe('CLI with an array config', () => {
   it('generates every target', async () => {
     const { cwd, status, stdout } = await runCli({

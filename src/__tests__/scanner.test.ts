@@ -25,6 +25,9 @@ beforeAll(async () => {
   await writeFile(join(dir, 'b.css'), ':root { --color-secondary: blue; --spacing-md: 8px; }');
   await writeFile(join(dir, 'other.txt'), ':root { --ignored: 1px; }');
   await writeFile(join(dir, 'theme.css'), ':root { --color-primary: red; } .dark { --color-primary: #000; --dark-bg: #111; }');
+  await mkdir(join(dir, 'syntax'));
+  await writeFile(join(dir, 'syntax', 'cdn.css'), ':root { --cdn: //cdn.example.com; --after: 1px; }');
+  await writeFile(join(dir, 'syntax', 'cdn.scss'), ':root { --cdn: //cdn.example.com; --after: 1px; }');
   await mkdir(join(dir, 'vendor'));
   await writeFile(join(dir, 'vendor', 'lib.css'), ':root { --vendor-color: #fff; }');
   await writeFile(join(dir, 'override-a.css'), ':root { --shared-value: fromA; }');
@@ -102,6 +105,15 @@ describe('scanVarNames', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('vanished.css'));
     warn.mockRestore();
     await rm(join(dir, 'vanished.css'));
+  });
+
+  it('reads // in a value as CSS in a .css file, and as a comment in .scss', async () => {
+    const css = await scanCss(`${dir}/syntax/cdn.css`);
+    expect(css.declarations.get('--cdn')).toBe('//cdn.example.com');
+    expect(css.declarations.get('--after')).toBe('1px');
+    const scss = await scanCss(`${dir}/syntax/cdn.scss`);
+    expect(scss.declarations.get('--cdn')).not.toBe('//cdn.example.com');
+    expect(scss.declarations.has('--after')).toBe(false);
   });
 
   it('returns variables in stable sorted order across multiple runs', async () => {
