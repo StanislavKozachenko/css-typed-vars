@@ -170,7 +170,9 @@ function entryMeta(name: string, options: GeneratorOptions): EntryMeta {
   }
   return {
     name,
-    value: options.declarations?.get(name),
+    // A variable registered only by `@property` has no declaration: its
+    // initial-value is its default.
+    value: options.declarations?.get(name) ?? options.properties?.get(name)?.initialValue,
     syntax: options.properties?.get(name)?.syntax,
     ...(themes.length > 0 ? { themes } : {}),
     ...(options.docs?.has(name) ? { doc: options.docs.get(name) } : {}),

@@ -198,6 +198,26 @@ describe('generate', () => {
     expect(result).toContain("export type ThemeModeSyntax = 'light' | 'dark' | 'system';");
   });
 
+  it('emits a variable declared only by an @property rule', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'property-only.css');
+    const output = join(dir, 'propertyOnlyVars.ts');
+    await writeFile(input, '@property --only { syntax: "<color>"; inherits: false; initial-value: red; }');
+
+    await generate({ input, output });
+
+    const result = await readFile(output, 'utf8');
+    expect(result).toContain("only: 'var(--only)'");
+    expect(result).toContain('@default red');
+    expect(result).toContain('@syntax <color>');
+
+    const tokensOutput = join(dir, 'propertyOnlyTokens.json');
+    await generate({ input, output: tokensOutput });
+    expect(JSON.parse(await readFile(tokensOutput, 'utf8'))).toEqual({
+      only: { $value: 'red', $type: 'color' },
+    });
+  });
+
   it('warns when generated keys collide', async () => {
     const { writeFile } = await import('node:fs/promises');
     const input = join(dir, 'collision-test.css');

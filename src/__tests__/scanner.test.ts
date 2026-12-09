@@ -28,6 +28,7 @@ beforeAll(async () => {
   await mkdir(join(dir, 'syntax'));
   await writeFile(join(dir, 'syntax', 'cdn.css'), ':root { --cdn: //cdn.example.com; --after: 1px; }');
   await writeFile(join(dir, 'syntax', 'cdn.scss'), ':root { --cdn: //cdn.example.com; --after: 1px; }');
+  await writeFile(join(dir, 'syntax', 'property-only.css'), '@property --only { syntax: "<color>"; inherits: false; initial-value: red; }');
   await mkdir(join(dir, 'vendor'));
   await writeFile(join(dir, 'vendor', 'lib.css'), ':root { --vendor-color: #fff; }');
   await writeFile(join(dir, 'override-a.css'), ':root { --shared-value: fromA; }');
@@ -105,6 +106,10 @@ describe('scanVarNames', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('vanished.css'));
     warn.mockRestore();
     await rm(join(dir, 'vanished.css'));
+  });
+
+  it('includes a variable declared only by an @property rule', async () => {
+    expect(await scanVarNames(`${dir}/syntax/property-only.css`)).toEqual(['--only']);
   });
 
   it('reads // in a value as CSS in a .css file, and as a comment in .scss', async () => {
