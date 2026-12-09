@@ -492,6 +492,28 @@ describe('findUnusedVars', () => {
     expect(await findUnusedVars({ input, group: true, usage: `${srcDir}/grouped.ts` })).toEqual(['--color-secondary', '--radius']);
   });
 
+  it('counts a type-annotated destructure as usage', async () => {
+    const { writeFile, mkdir } = await import('node:fs/promises');
+    const input = join(dir, 'unused-typed.css');
+    const srcDir = join(dir, 'unused-src-typed');
+    await mkdir(srcDir, { recursive: true });
+    await writeFile(input, ':root { --color-primary: red; --spacing-md: 8px; }');
+    await writeFile(join(srcDir, 'app.ts'), 'const { colorPrimary }: Props = cssVars;');
+
+    expect(await findUnusedVars({ input, usage: `${srcDir}/*.ts` })).toEqual(['--spacing-md']);
+  });
+
+  it('keeps every var when cssVars is passed around as a bare value', async () => {
+    const { writeFile, mkdir } = await import('node:fs/promises');
+    const input = join(dir, 'unused-bare.css');
+    const srcDir = join(dir, 'unused-src-bare');
+    await mkdir(srcDir, { recursive: true });
+    await writeFile(input, ':root { --color-primary: red; --spacing-md: 8px; }');
+    await writeFile(join(srcDir, 'app.ts'), 'console.log(cssVars);');
+
+    expect(await findUnusedVars({ input, usage: `${srcDir}/*.ts` })).toEqual([]);
+  });
+
   it('throws when called without usage', async () => {
     const input = join(dir, 'unused-no-usage.css');
     await expect(findUnusedVars({ input })).rejects.toThrow(/requires "usage"/);
