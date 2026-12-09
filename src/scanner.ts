@@ -59,16 +59,11 @@ export async function findFiles(patterns: string | string[], exclude?: string | 
   return [...new Set(files.reverse())].reverse();
 }
 
-// Like findFiles, but warns when nothing matches: most likely a mistyped glob,
-// or one that's relative to another directory than the working one — which
-// otherwise reads as "no variables", "nothing unused" or "no references".
-async function findFilesFor(option: string, patterns: string | string[], exclude?: string | string[]): Promise<string[]> {
-  const files = await findFiles(patterns, exclude);
-  if (files.length === 0) {
-    const globs = normalizePatterns(patterns).map((p) => `"${p}"`).join(', ');
-    console.warn(`css-typed-vars: no files matched ${option} ${globs} (relative to ${process.cwd().replace(/\\/g, '/')}).`);
-  }
-  return files;
+// A one-line message for a glob that matched no file: most likely a mistyped
+// glob, or one that's relative to another directory than the working one.
+export function noFilesMatchedMessage(option: string, patterns: string | string[]): string {
+  const globs = normalizePatterns(patterns).map((p) => `"${p}"`).join(', ');
+  return `css-typed-vars: no files matched ${option} ${globs} (relative to ${process.cwd().replace(/\\/g, '/')}).`;
 }
 
 // Builds a predicate telling whether a file (absolute, or relative to `cwd`)
@@ -179,7 +174,7 @@ export async function scanCss(
   selectors?: string[],
   themes: Record<string, string> = {},
 ): Promise<ScannedCss> {
-  const files = await findFilesFor('input', patterns, exclude);
+  const files = await findFiles(patterns, exclude);
   const perFile = await Promise.all(
     files.map(async (file) => {
       let css: string;
@@ -466,7 +461,7 @@ function extractUsage(text: string, into: CssVarsUsage): void {
 // one and two levels deep (the latter for grouped output). Backs the
 // `prune`/`pruneCheck` unused-variable features.
 export async function scanUsage(patterns: string | string[], exclude?: string | string[]): Promise<CssVarsUsage> {
-  const files = await findFilesFor('usage', patterns, exclude);
+  const files = await findFiles(patterns, exclude);
   const usage: CssVarsUsage = { keys: new Set(), wholeKeys: new Set(), paths: new Set(), whole: false, files };
   const texts = await Promise.all(
     files.map(async (file) => {
@@ -488,17 +483,18 @@ export interface FileReference extends VarReference {
 }
 
 // Reads every matched CSS file once, returning all `var()` references (with
-// their file) and every custom property name declared across the files. With
-// `source`, the files are source code (TS/JSX, Vue, HTML, ...) instead, read
-// with parseSourceVarReferences / parseSourceDeclaredNames.
+// their file), every custom property name declared across the files, and every
+// file the globs matched. With `source`, the files are source code (TS/JSX,
+// Vue, HTML, ...) instead, read with parseSourceVarReferences /
+// parseSourceDeclaredNames.
 export async function scanReferences(
   patterns: string | string[],
   exclude?: string | string[],
   source = false,
-): Promise<{ references: FileReference[]; declared: Set<string> }> {
+): Promise<{ references: FileReference[]; declared: Set<string>; files: string[] }> {
   const parseReferences = source ? parseSourceVarReferences : parseVarReferences;
   const parseDeclared = source ? parseSourceDeclaredNames : parseDeclaredNames;
-  const files = (await findFilesFor(source ? 'refsSource' : 'input', patterns, exclude)).sort();
+  const files = (await findFiles(patterns, exclude)).sort();
   const perFile = await Promise.all(
     files.map(async (file) => {
       try {
@@ -516,7 +512,7 @@ export async function scanReferences(
     for (const ref of parseReferences(result.css)) references.push({ ...ref, file: result.file });
     for (const name of parseDeclared(result.css)) declared.add(name);
   }
-  return { references, declared };
+  return { references, declared, files };
 }
 
 // The set of first-level keys found to be in use.

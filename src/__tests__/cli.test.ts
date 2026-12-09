@@ -125,16 +125,28 @@ describe('CLI with a single config', () => {
     expect(await readFile(join(cwd, 'vars.ts'), 'utf8')).toContain("COLOR_PRIMARY: 'var(--color-primary)'");
   });
 
-  it('warns when the input glob matches no files', async () => {
+  it('fails when the input glob matches no files', async () => {
     const files = { 'src/x.css': ':root { --a: 1; }' };
     const run = await runCli(files, ['--input', 'scr/*.css', '--output', 'vars.ts']);
-    expect(run.status).toBe(0);
+    expect(run.status).toBe(1);
     expect(run.stderr).toContain('css-typed-vars: no files matched input "scr/*.css" (relative to ');
     expect(run.stderr).not.toContain('no CSS custom properties found');
+    await expect(readFile(join(run.cwd, 'vars.ts'), 'utf8')).rejects.toThrow();
 
     const lint = await runCli(files, ['--input', 'scr/*.css', '--lint-refs']);
-    expect(lint.status).toBe(0);
+    expect(lint.status).toBe(1);
     expect(lint.stderr).toContain('css-typed-vars: no files matched input "scr/*.css"');
+  });
+
+  it('fails when a prune usage glob matches no files', async () => {
+    const files = { 'x.css': ':root { --a: 1; }' };
+    const prune = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--prune', '--usage', 'src/*.ts']);
+    expect(prune.status).toBe(1);
+    expect(prune.stderr).toContain('css-typed-vars: no files matched usage "src/*.ts"');
+
+    const check = await runCli(files, ['--input', 'x.css', '--prune-check', '--usage', 'src/*.ts']);
+    expect(check.status).toBe(1);
+    expect(check.stderr).toContain('css-typed-vars: no files matched usage "src/*.ts"');
   });
 
   it('refuses an output that is one of the input files, leaving it as it was', async () => {
@@ -491,7 +503,10 @@ describe('CLI --watch', () => {
     const vars = () => readFile(join(cwd, 'vars.ts'), 'utf8');
     try {
       await rm(join(cwd, 'styles'), { recursive: true, maxRetries: 10, retryDelay: 100 });
-      await waitFor(async () => !(await vars()).includes("'var(--a)'"));
+      // With no input file left the run fails instead of writing an empty output,
+      // and the watcher keeps running.
+      await waitFor(() => output.stdout.includes('no files matched input'));
+      expect(child.exitCode).toBeNull();
       await mkdir(join(cwd, 'styles/tokens'), { recursive: true });
       await writeFile(join(cwd, 'styles/tokens/b.css'), ':root { --b: 1; }');
       await waitFor(async () => (await vars()).includes("b: 'var(--b)'"));

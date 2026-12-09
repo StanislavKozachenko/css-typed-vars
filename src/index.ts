@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { writeOutput, OutputError } from './write.js';
-import { scanCss, scanUsage, collectVarNames, scanReferences, type FileReference } from './scanner.js';
+import { scanCss, scanUsage, collectVarNames, scanReferences, noFilesMatchedMessage, type FileReference } from './scanner.js';
 import { generateCode, generateJs, generateCjs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
 import { assertPruneCompatible, partitionUnused } from './prune.js';
 
@@ -64,6 +64,8 @@ export async function findUnusedVars(
     scanCss(options.input, options.exclude, options.selectors, options.themes),
     scanUsage(options.usage, options.usageExclude),
   ]);
+  if (scanned.files.length === 0) throw new OutputError(noFilesMatchedMessage('input', options.input));
+  if (usage.files.length === 0) throw new OutputError(noFilesMatchedMessage('usage', options.usage));
   const names = collectVarNames(scanned);
   return partitionUnused(names, usage, options).unused;
 }
@@ -84,6 +86,8 @@ export async function findUndefinedRefs(
     scanReferences(options.input, options.exclude),
     options.refsSource ? scanReferences(options.refsSource, undefined, true) : null,
   ]);
+  if (css.files.length === 0) throw new OutputError(noFilesMatchedMessage('input', options.input));
+  if (source && source.files.length === 0) throw new OutputError(noFilesMatchedMessage('refsSource', options.refsSource!));
   const declared = new Set([...css.declared, ...(source?.declared ?? [])]);
   const ignore = options.refsIgnore ?? [];
   return [...css.references, ...(source?.references ?? [])]
@@ -100,6 +104,9 @@ interface ComputedOutput {
 async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput> {
   assertPruneCompatible(options);
   const scanned = await scanCss(options.input, options.exclude, options.selectors, options.themes);
+  // A glob that matched nothing is most likely a typo, and would otherwise read
+  // as "no variables" and write an empty output.
+  if (scanned.files.length === 0) throw new OutputError(noFilesMatchedMessage('input', options.input));
   const outPath = resolve(options.output);
   // Generating would replace a stylesheet with code, losing it.
   if (scanned.files.some((file) => resolve(file) === outPath)) {
@@ -107,14 +114,14 @@ async function computeOutputs(options: GenerateOptions): Promise<ComputedOutput>
   }
   const { declarations, properties } = scanned;
   let names = collectVarNames(scanned);
-  // With no file to read, scanCss has already said so.
-  if (names.length === 0 && scanned.files.length > 0) {
+  if (names.length === 0) {
     console.warn('css-typed-vars: no CSS custom properties found.');
   }
   warnOnCollisions(names, options.prefix, options.naming, options.group);
 
   if (options.prune) {
     const usage = await scanUsage(options.usage!, options.usageExclude);
+    if (usage.files.length === 0) throw new OutputError(noFilesMatchedMessage('usage', options.usage!));
     const { used, unused } = partitionUnused(names, usage, options);
     if (unused.length > 0) {
       console.warn(`css-typed-vars: pruned ${unused.length} unused variable(s): ${unused.join(', ')}`);

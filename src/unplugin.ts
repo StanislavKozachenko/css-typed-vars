@@ -1,7 +1,7 @@
 import { createUnplugin } from 'unplugin';
 import { writeOutput } from './write.js';
 import { join, resolve } from 'node:path';
-import { scanCss, scanUsage, collectVarNames, createFileMatcher, globBaseDirs, type ScannedCss } from './scanner.js';
+import { scanCss, scanUsage, collectVarNames, createFileMatcher, globBaseDirs, noFilesMatchedMessage, type ScannedCss } from './scanner.js';
 import { generateJs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
 import { assertPruneCompatible, partitionUnused } from './prune.js';
 
@@ -88,6 +88,8 @@ export default createUnplugin((options: Options, meta) => {
   const applyPrune = async (names: string[]): Promise<ResolvedNames> => {
     if (!options.prune) return { names, usageFiles: [] };
     const usage = await scanUsage(options.usage!, options.usageExclude);
+    // An empty usage glob would prune everything: treat it as the typo it is.
+    if (usage.files.length === 0) throw new Error(noFilesMatchedMessage('usage', options.usage!));
     const { used, unused } = partitionUnused(names, usage, options);
     if (unused.length > 0) {
       console.warn(`css-typed-vars: pruned ${unused.length} unused variable(s): ${unused.join(', ')}`);
@@ -141,6 +143,7 @@ export default createUnplugin((options: Options, meta) => {
           cachedScan = scanPromise;
           const scanned = await scanPromise;
           if (myGeneration !== generation) return;
+          if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
           const { names } = await resolveNames(scanned);
           if (myGeneration !== generation) return;
 
@@ -195,6 +198,7 @@ export default createUnplugin((options: Options, meta) => {
     async buildStart() {
       cachedScan = scan();
       const scanned = await cachedScan;
+      if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
       const { names, usageFiles } = await resolveNames(scanned);
       // esbuild only allows addWatchFile in resolveId/load/transform; `load` covers it.
       if (meta.framework !== 'esbuild') watchFiles(this, scanned, usageFiles);
@@ -210,6 +214,7 @@ export default createUnplugin((options: Options, meta) => {
     async load(id: string) {
       if (id === RESOLVED_ID) {
         const scanned = await (cachedScan ?? scan());
+        if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
         const { names, usageFiles } = await applyPrune(collectVarNames(scanned));
         watchFiles(this, scanned, usageFiles);
         return generateJs(names, generatorOptions(scanned));
