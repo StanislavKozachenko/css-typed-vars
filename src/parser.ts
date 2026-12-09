@@ -51,10 +51,15 @@ function stripCommentsWithMap(text: string, syntax: CssSyntax = 'scss'): Strippe
   let tail = '';
   const drop = (start: number, end: number): void => {
     const span = text.slice(keptFrom, start);
-    parts.push(span);
+    // A comment becomes a single space: `1px/*c*/solid` must read as
+    // `1px solid`, not `1pxsolid`. The space also keeps the mapping to the
+    // original text exact — `at` is its position, and every kept character
+    // after it is shifted by the comment's length minus that space.
+    parts.push(span, ' ');
     keptLength += span.length;
-    tail = (tail + span).slice(-3);
-    removed.push({ at: keptLength, length: end - start, shift: end - keptLength });
+    tail = (tail + span + ' ').slice(-3);
+    removed.push({ at: keptLength, length: end - start, shift: end - keptLength - 1 });
+    keptLength += 1;
     keptFrom = end;
   };
   let quote: string | null = null;

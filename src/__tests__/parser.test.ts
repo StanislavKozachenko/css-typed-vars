@@ -363,6 +363,14 @@ describe('parseVarDeclarations', () => {
     expect(parseVarNames(css)).toEqual(parseVarNames(css, undefined, 'scss'));
   });
 
+  it('keeps a space where a comment was, instead of gluing the tokens around it', () => {
+    expect(parseVarDeclarations(':root { --x: 1px/*c*/solid; }').get('--x')).toBe('1px solid');
+  });
+
+  it('keeps reading a block whose opening brace follows a comment', () => {
+    expect(parseVarDeclarations(':root/*c*/{ --x: 1 }').get('--x')).toBe('1');
+  });
+
   it('handles a declaration at the end of a block with no trailing semicolon', () => {
     const css = `:root { --color-primary: red }`;
     expect(parseVarDeclarations(css).get('--color-primary')).toBe('red');
@@ -620,6 +628,11 @@ describe('doc comments (parseThemedDeclarations)', () => {
     const media = '@media (prefers-color-scheme: dark) { :root { /** In media. */ --m: 1; } }';
     expect(parseThemedDeclarations(media, undefined, { dark: '@media (prefers-color-scheme: dark)' }).docs.get('--m'))
       .toEqual({ description: 'In media.' });
+  });
+
+  it('still attaches a doc comment when other comments become spaces', () => {
+    const result = parseThemedDeclarations(':root { /* plain */ /** Doc. */ --x: 1; }', undefined, {});
+    expect(result.docs.get('--x')).toEqual({ description: 'Doc.' });
   });
 
   it('is not fooled by /* inside a string or an earlier comment', () => {
