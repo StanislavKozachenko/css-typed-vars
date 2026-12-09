@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.16.3] - 2026-12-09
+
+### Fixed
+
+- keep shared theme blocks and ignore nested theme rules
+- compare real paths for the input/output guard
+- make an empty glob match an error
+- read typed destructuring and bare cssVars mentions
+- emit own __proto__ keys and stop prototype pollution
+- emit CommonJS for .cjs and matching declaration files
+- fall back to the nearest doc when the winner has none
+- keep a selector subject inside :is()/:where()
+
+---
+
+
 ## [0.16.2] - 2026-12-09
 
 ### Fixed
