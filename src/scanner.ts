@@ -201,6 +201,14 @@ export async function scanCss(
   const properties = new Map<string, PropertyRule>();
   const themeValues = new Map(Object.keys(themes).map((theme) => [theme, new Map<string, string>()]));
   const docs = new Map<string, VarDoc>();
+  // Names that have a base declaration in some file. A name found only in
+  // theme blocks gets its doc from the theme block; every other name's doc
+  // follows whichever base declaration wins the merge below.
+  const declaredNames = new Set<string>();
+  for (const result of perFile) {
+    if (!result) continue;
+    for (const name of result.declarations.keys()) declaredNames.add(name);
+  }
   for (const result of perFile) {
     if (!result) continue;
     for (const [name, value] of result.declarations) {
@@ -208,11 +216,24 @@ export async function scanCss(
       if ((ranks.get(name) ?? Rank.Conditional) > rank) continue;
       declarations.set(name, value);
       ranks.set(name, rank);
+      // The doc has to describe the declaration that won: a losing
+      // declaration's doc (an earlier file's, or a theme block's) is dropped,
+      // and so is one left over from a winner that had none.
+      const doc = result.docs.get(name);
+      if (doc) docs.set(name, doc);
+      else docs.delete(name);
     }
     for (const [name, rule] of result.properties) properties.set(name, rule);
-    for (const [name, doc] of result.docs) docs.set(name, doc);
     for (const [theme, values] of result.themes) {
       for (const [name, value] of values) themeValues.get(theme)!.set(name, value);
+    }
+  }
+  // A name declared only in theme blocks keeps the theme block's doc; the last
+  // file read wins, as for the values themselves.
+  for (const result of perFile) {
+    if (!result) continue;
+    for (const [name, doc] of result.docs) {
+      if (!declaredNames.has(name)) docs.set(name, doc);
     }
   }
   return { declarations, properties, themes: themeValues, docs, files };
