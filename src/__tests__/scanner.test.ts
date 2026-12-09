@@ -342,6 +342,64 @@ describe('scanCss merging the values of several files', () => {
   });
 });
 
+describe('scanCss doc comments', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'css-typed-vars-docs-'));
+    await writeFile(join(dir, 'a-base.css'), `
+      :root {
+        /** Base A. */ --ranked: a;
+        /** Base doc. */ --themed: 1;
+        /** Doc A. */ --docless: 1;
+      }
+    `);
+    await writeFile(join(dir, 'a-conditional.css'), '@media (prefers-color-scheme: dark) { :root { /** Conditional C. */ --plain-later: 1; } }');
+    await writeFile(join(dir, 'b-later.css'), `
+      @media (prefers-color-scheme: dark) { :root { /** Conditional B. */ --ranked: b; } }
+      .dark {
+        /** Theme doc. */ --themed: 2;
+        /** Theme only. */ --theme-only: 3;
+      }
+      :root { --docless: 2; --plain-later: 2; }
+    `);
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('keeps the doc of the winning declaration, not of a conditional loser', async () => {
+    const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
+    expect(declarations.get('--ranked')).toBe('a');
+    expect(docs.get('--ranked')).toEqual({ description: 'Base A.' });
+  });
+
+  it('keeps the base doc over a theme doc for the same name', async () => {
+    const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
+    expect(declarations.get('--themed')).toBe('1');
+    expect(docs.get('--themed')).toEqual({ description: 'Base doc.' });
+  });
+
+  it('does not give the winner a loser\'s doc when the winner has none', async () => {
+    const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
+    expect(declarations.get('--docless')).toBe('2');
+    expect(docs.has('--docless')).toBe(false);
+  });
+
+  it('keeps the theme doc for a name declared only in a theme', async () => {
+    const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
+    expect(declarations.has('--theme-only')).toBe(false);
+    expect(docs.get('--theme-only')).toEqual({ description: 'Theme only.' });
+  });
+
+  it('compares docs by rank across files, not by read order', async () => {
+    const { declarations, docs } = await scanCss(`${dir}/*.css`, undefined, undefined, { dark: '.dark' });
+    expect(declarations.get('--plain-later')).toBe('2');
+    expect(docs.has('--plain-later')).toBe(false);
+  });
+});
+
 describe('createFileMatcher', () => {
   const cwd = join(tmpdir(), 'project');
 
