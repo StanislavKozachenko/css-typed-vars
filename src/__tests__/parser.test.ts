@@ -427,6 +427,25 @@ describe('parseThemedDeclarations', () => {
   it('matches parseVarDeclarations when no themes are given', () => {
     expect(parseThemedDeclarations(css, ['.x'], {}).declarations).toEqual(parseVarDeclarations(css, ['.x']));
   });
+
+  it('keeps a block shared by :root and a theme in the base values and the theme', () => {
+    for (const shared of [':root, [data-theme="dark"]', '[data-theme="dark"], :root']) {
+      const { declarations, themes } = parseThemedDeclarations(`${shared} { --bg: #fff; }`, undefined, { dark: '[data-theme="dark"]' });
+      expect(declarations.get('--bg')).toBe('#fff');
+      expect(themes.get('dark')).toEqual(new Map([['--bg', '#fff']]));
+    }
+  });
+
+  it('ignores a nested rule inside a theme block for the theme value', () => {
+    const css = '.dark { --bg: #000; @media (prefers-color-scheme: dark) { --bg: #111; } &:hover { --bg: #222; } }';
+    const { themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+  });
+
+  it('still lets a later normal theme block win', () => {
+    const css = '.dark { --bg: #000; } .dark { --bg: #111; }';
+    expect(parseThemedDeclarations(css, undefined, { dark: '.dark' }).themes.get('dark')?.get('--bg')).toBe('#111');
+  });
 });
 
 describe('doc comments (parseThemedDeclarations)', () => {
@@ -554,7 +573,7 @@ describe('a nested selector with -- before a pseudo-class', () => {
   });
 
   it('is skipped inside :root and theme blocks too', () => {
-    const css = ':root { --a: 1; .btn--primary:hover { color: red } } .dark { .btn--primary:hover { --b: 2 } }';
+    const css = ':root { --a: 1; .btn--primary:hover { color: red } } .dark { --b: 2; .btn--primary:hover { --nested: 3 } }';
     const { declarations, themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
     expect([...declarations]).toEqual([['--a', '1']]);
     expect([...themes.get('dark')!]).toEqual([['--b', '2']]);

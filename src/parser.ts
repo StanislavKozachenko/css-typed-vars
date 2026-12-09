@@ -506,18 +506,19 @@ function isTargetSelector(text: string, masked: string, position: number, select
 }
 
 // Walks every block opened by one of `selectors` in already comment-stripped
-// css, calling onBlock with the block's body and its [start, end) range
-// (from just after the opening brace to just after the closing one).
+// css, calling onBlock with the block's body, its [start, end) range (from just
+// after the opening brace to just after the closing one) and where the selector
+// matched.
 function forEachSelectorBlock(
   stripped: string,
   selectors: string[],
-  onBlock: (block: string, range: Range, selector: string) => void,
+  onBlock: (block: string, range: Range, selector: string, position: number) => void,
 ): void {
   // A selector inside a string or a `url()` opens no block: it's looked up in
   // the masked text, in its own masked form (`[data-theme="    "]`), and then
   // compared as written.
   const masked = maskInert(stripped);
-  const blocks: Array<{ block: string; range: Range; selector: string }> = [];
+  const blocks: Array<{ block: string; range: Range; selector: string; position: number }> = [];
   for (const selector of selectors) {
     const escaped = maskInert(selector).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const openRegex = new RegExp(`${escaped}(?![\\w-])[^{]*\\{`, 'g');
@@ -531,7 +532,7 @@ function forEachSelectorBlock(
       const start = match.index + match[0].length;
       const block = extractBlock(stripped, start, masked);
       const end = start + block.length + 1;
-      blocks.push({ block, range: [start, end], selector });
+      blocks.push({ block, range: [start, end], selector, position: match.index });
       openRegex.lastIndex = end;
     }
   }
@@ -540,10 +541,23 @@ function forEachSelectorBlock(
   // (`:root, .dark {`) is walked once.
   blocks.sort((a, b) => a.range[0] - b.range[0]);
   let last = -1;
-  for (const { block, range, selector } of blocks) {
-    if (range[0] !== last) onBlock(block, range, selector);
+  for (const { block, range, selector, position } of blocks) {
+    if (range[0] !== last) onBlock(block, range, selector, position);
     last = range[0];
   }
+}
+
+// Whether two positions in a selector list fall in the same comma-separated
+// segment (ignoring commas inside `()`/`[]`, whose content is already masked).
+function sameSelectorSegment(masked: string, a: number, b: number): boolean {
+  let depth = 0;
+  for (let i = Math.min(a, b); i < Math.max(a, b); i++) {
+    const char = masked[i];
+    if (char === '(' || char === '[') depth++;
+    else if (char === ')' || char === ']') depth = Math.max(0, depth - 1);
+    else if (char === ',' && depth === 0) return false;
+  }
+  return true;
 }
 
 // '@theme' covers Tailwind CSS v4's design-token block, which declares
@@ -725,6 +739,18 @@ export function parseThemedDeclarations(
   const themeValues = new Map<string, Map<string, string>>();
   const skip: Range[] = [];
   const skipped = new Set<string>();
+  // Where each base selector block starts, and where its selector matched. A
+  // block shared with a theme (`:root, [data-theme="dark"] { ... }`) has the
+  // base match in a different selector-list segment than the theme's, so it
+  // must not be skipped from the base values — while `:root[data-theme=...]`
+  // (the theme selector compounded onto the base one) still is.
+  const maskedSelectors = maskInert(stripped);
+  const basePositions = new Map<number, number[]>();
+  forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (_block, [start], _selector, position) => {
+    const positions = basePositions.get(start);
+    if (positions) positions.push(position);
+    else basePositions.set(start, [position]);
+  });
   for (const [themeName, themeSelector] of Object.entries(themes)) {
     const values = new Map<string, string>();
     themeValues.set(themeName, values);
@@ -733,7 +759,9 @@ export function parseThemedDeclarations(
       const doc = docAt(position);
       if (doc) themeDocs.set(name, doc);
     };
-    const collect = (block: string, offset: number) => forEachProperty(block, onProperty, offset, skipped);
+    // The theme's own declarations only: a nested `@media`/`&:hover` shouldn't
+    // override the value the theme sets.
+    const collect = (block: string, offset: number) => forEachOwnProperty(block, onProperty, offset, skipped);
     const selector = themeSelector.trim();
     if (/^@media\b/i.test(selector)) {
       forEachMediaBlock(stripped, selector, (mediaBlock, range) => {
@@ -743,8 +771,10 @@ export function parseThemedDeclarations(
         forEachSelectorBlock(mediaBlock, BASE_SELECTORS, (block, [innerStart]) => collect(block, range[0] + innerStart));
       });
     } else {
-      forEachSelectorBlock(stripped, [selector], (block, range) => {
-        skip.push(range);
+      forEachSelectorBlock(stripped, [selector], (block, range, _themeSelector, position) => {
+        const bases = basePositions.get(range[0]) ?? [];
+        const sharedWithBase = bases.some((basePosition) => !sameSelectorSegment(maskedSelectors, basePosition, position));
+        if (!sharedWithBase) skip.push(range);
         collect(block, range[0]);
       });
     }
