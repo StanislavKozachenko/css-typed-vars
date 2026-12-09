@@ -71,6 +71,11 @@ const IDENTIFIER_RE = /^[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*$/u;
 // A key is written bare when it's an identifier, and quoted otherwise: a kebab
 // one, or one from a name with characters an identifier can't have (`--🎨`).
 function formatKey(key: string, naming: NamingConvention = 'camelCase'): string {
+  // A computed key: `__proto__: value` (bare or quoted) is the special
+  // prototype-setter form in an object literal, so the literal would get no
+  // own property. `['__proto__']` does create one. Other names that also live
+  // on `Object.prototype` (`constructor`, `toString`) are ordinary keys.
+  if (key === '__proto__') return `['__proto__']`;
   if (naming === 'kebab') return `'${key}'`;
   return IDENTIFIER_RE.test(key) ? key : `'${escapeSingleQuoted(key)}'`;
 }
@@ -574,7 +579,10 @@ export function generateTokens(varNames: string[], options: GeneratorOptions = {
     return target ? `{${target.join('.')}}` : value;
   };
 
-  const root: Record<string, DesignToken | Record<string, DesignToken>> = {};
+  // A null-prototype object, so an own key like `__proto__` (or an inherited
+  // name such as `constructor`) is written as a plain own property rather than
+  // reaching `Object.prototype` — no prototype pollution.
+  const root: Record<string, DesignToken | Record<string, DesignToken>> = Object.create(null);
   for (const { meta, value, path } of tokens) {
     const token: DesignToken = { $value: resolve(value) };
     const type = meta.syntax && TOKEN_TYPES[unquoteCssString(meta.syntax).trim()];
@@ -589,7 +597,10 @@ export function generateTokens(varNames: string[], options: GeneratorOptions = {
     if (leaf === undefined) {
       root[key] = token;
     } else {
-      const group = (root[key] ??= {}) as Record<string, DesignToken>;
+      // Only an own key is a group: an inherited name (`__proto__`,
+      // `constructor`) must start a null-prototype group of its own.
+      const existing = Object.prototype.hasOwnProperty.call(root, key) ? root[key] : null;
+      const group = (existing ?? (root[key] = Object.create(null))) as Record<string, DesignToken>;
       group[leaf] = token;
     }
   }
