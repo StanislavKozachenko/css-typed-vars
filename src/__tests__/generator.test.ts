@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { generateCode, generateDeclaration, generateJs, generateTokens, findKeyCollisions, warnOnCollisions, computeKey, computeKeyPath } from '../generator.js';
+import { generateCode, generateDeclaration, generateJs, generateCjs, generateTokens, findKeyCollisions, warnOnCollisions, computeKey, computeKeyPath } from '../generator.js';
 import type { PropertyRule } from '../parser.js';
 
 // Compiling with the TypeScript API takes seconds on a busy or slow machine.
@@ -360,6 +360,45 @@ describe('generateJs', () => {
   it('kebab naming keeps hyphens as quoted key', () => {
     const result = generateJs(['--color-primary'], undefined, 'kebab');
     expect(result).toContain("'color-primary': 'var(--color-primary)'");
+  });
+});
+
+describe('generateCjs', () => {
+  it('generates a CommonJS module without ESM syntax', () => {
+    const result = generateCjs(['--color-primary', '--spacing-md']);
+    expect(result).toContain("'use strict';");
+    expect(result).toContain('const cssVars = {');
+    expect(result).toContain("colorPrimary: 'var(--color-primary)'");
+    expect(result).toContain("spacingMd: 'var(--spacing-md)'");
+    expect(result).toContain('module.exports = { cssVars };');
+    expect(result).not.toContain('export const');
+    expect(result).not.toContain('as const');
+    expect(result).not.toContain('CssVarName');
+  });
+
+  it('includes the generated header comment', () => {
+    expect(generateCjs(['--color-primary'])).toContain('// generated — do not edit');
+  });
+
+  it('applies prefix and naming like generateJs', () => {
+    expect(generateCjs(['--color-primary'], { prefix: 'theme', naming: 'snake' }))
+      .toContain("theme_color_primary: 'var(--color-primary)'");
+  });
+
+  it('emits plain function helpers and exports them from module.exports', () => {
+    const result = generateCjs(['--color-primary', '--gap'], { helpers: true });
+    expect(result).toContain('function getCssVar(ref, el = document.documentElement) {');
+    expect(result).toContain('function setCssVar(ref, value, el = document.documentElement) {');
+    expect(result).toContain('function withFallback(ref, fallback) {');
+    expect(result).toContain('function varName(ref) {');
+    expect(result).not.toContain('export function');
+    expect(result).toContain('module.exports = { cssVars, getCssVar, setCssVar, withFallback, varName };');
+  });
+
+  it('nests entries with group', () => {
+    const result = generateCjs(['--color-primary'], { group: true });
+    expect(result).toContain('  color: {');
+    expect(result).toContain("    primary: 'var(--color-primary)',");
   });
 });
 

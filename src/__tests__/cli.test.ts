@@ -3,6 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 // The CLI runs as a real child process, from a bundle of src/cli.ts placed
@@ -164,6 +166,23 @@ describe('CLI with a single config', () => {
     const { cwd, status } = await runCli({ 'x.css': ':root { --a: 1; }' }, ['--input', 'x.css', '--output', 'src/generated/vars.ts']);
     expect(status).toBe(0);
     expect(await readFile(join(cwd, 'src/generated/vars.ts'), 'utf8')).toContain("a: 'var(--a)'");
+  });
+
+  it('loads a .cjs output with require() and an .mjs output with import(), each with its declaration file', async () => {
+    const files = { 'a.css': ':root { --color-primary: red; }' };
+
+    const cjs = await runCli(files, ['--input', 'a.css', '--output', 'out/vars.cjs']);
+    expect(cjs.status).toBe(0);
+    expect(await readFile(join(cjs.cwd, 'out', 'vars.d.cts'), 'utf8')).toContain('export declare const cssVars');
+    const require = createRequire(import.meta.url);
+    const commonjs = require(join(cjs.cwd, 'out', 'vars.cjs')) as { cssVars: { colorPrimary: string } };
+    expect(commonjs.cssVars.colorPrimary).toBe('var(--color-primary)');
+
+    const mjs = await runCli(files, ['--input', 'a.css', '--output', 'out/vars.mjs']);
+    expect(mjs.status).toBe(0);
+    expect(await readFile(join(mjs.cwd, 'out', 'vars.d.mts'), 'utf8')).toContain('export declare const cssVars');
+    const esm = await import(pathToFileURL(join(mjs.cwd, 'out', 'vars.mjs')).href) as { cssVars: { colorPrimary: string } };
+    expect(esm.cssVars.colorPrimary).toBe('var(--color-primary)');
   });
 
   it('prints usage when input or output is missing', async () => {
