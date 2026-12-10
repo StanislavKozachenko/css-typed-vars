@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.17.3] - 2026-12-10
+
+### Fixed
+
+- reject empty selectors and theme selectors
+- stop rescanning for */ after an unclosed block comment
+
+### Changed
+
+- bump actions to the current majors, off the deprecated Node 20 runtime
+
+---
+
+
 ## [0.17.2] - 2026-12-10
 
 ### Fixed
