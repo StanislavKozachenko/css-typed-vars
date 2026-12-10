@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.17.1] - 2026-12-10
+
+### Fixed
+
+- read :host(.dark), ignore a descendant of an :is() list
+
+### Changed
+
+- say when a selector inside a pseudo-class is its block
+
+---
+
+
 ## [0.17.0] - 2026-12-09
 
 ### Added
