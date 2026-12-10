@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.17.2] - 2026-12-10
+
+### Fixed
+
+- match attribute spellings inside parens, namespaced names and flag case
+- read a negated exclude as no exclusion, like the scan
+- treat CRLF line endings as up to date when checking the output
+- match theme selectors spelled with other quotes or spacing
+
+---
+
+
 ## [0.17.1] - 2026-12-10
 
 ### Fixed
