@@ -704,6 +704,71 @@ describe('theme selector spelling', () => {
     expect(themes.get('tailwind')).toEqual(new Map([['--tailwind-bg', '#000'], ['--html-bg', '#000']]));
     expect(themes.get('htmlDark')).toEqual(new Map([['--html-bg', '#000']]));
   });
+
+  it('keeps a namespace in the attribute name, in every spelling', () => {
+    const nsBlock = (selector: string) => parseThemedDeclarations(`${selector} { --ns: 1; }`, undefined, { ns: '[ns|attr="x"]' });
+    for (const selector of ['[ns|attr="x"]', "[ns|attr='x']", '[ns|attr=x]', '[ns|attr = "x"]']) {
+      expect(nsBlock(selector).themes.get('ns')).toEqual(new Map([['--ns', '1']]));
+    }
+    expect(nsBlock('[ns|other="x"]').themes.get('ns')?.size).toBe(0);
+  });
+
+  it('keeps the |= operator working, in every spelling', () => {
+    const langBlock = (css: string) => parseThemedDeclarations(css, undefined, { en: '[lang|="en"]' });
+    for (const css of ['[lang|="en"] { --l: 1; }', "[lang|='en'] { --l: 1; }", '[lang|=en] { --l: 1; }', '[lang|= en] { --l: 1; }']) {
+      expect(langBlock(css).themes.get('en')).toEqual(new Map([['--l', '1']]));
+    }
+    expect(langBlock('[lang|="en-US"] { --l: 1; }').themes.get('en')?.size).toBe(0);
+  });
+
+  it('matches attribute flags case-insensitively, values case-sensitively', () => {
+    const flagTheme = (css: string) => parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark" i]' });
+    for (const css of ['[data-theme="dark" I] { --a: 1; }', '[data-theme="dark" i] { --a: 1; }']) {
+      expect(flagTheme(css).themes.get('dark')).toEqual(new Map([['--a', '1']]));
+    }
+    const sFlag = parseThemedDeclarations('[data-x="a" S] { --b: 2; }', undefined, { x: '[data-x="a" s]' });
+    expect(sFlag.themes.get('x')).toEqual(new Map([['--b', '2']]));
+    // The value stays case-sensitive: the pattern doesn't fold case for it.
+    expect(flagTheme("[data-theme='DARK' i] { --a: 1; }").themes.get('dark')?.size).toBe(0);
+    // A flag the config has and the stylesheet doesn't is a different selector.
+    expect(flagTheme('[data-theme="dark"] { --a: 1; }').themes.get('dark')?.size).toBe(0);
+  });
+});
+
+describe('theme selector spelling inside a pseudo-class', () => {
+  const wrapped = (pseudo: string, attribute: string) => `${pseudo}(${attribute})`;
+
+  it.each([':is', ':where', ':host', ':not'])('matches every spelling of the attribute inside %s()', (pseudo) => {
+    const themed = (selector: string) => parseThemedDeclarations(`${selector} { --bg: #000; }`, undefined, { dark: wrapped(pseudo, '[data-theme="dark"]') });
+    for (const attribute of ['[data-theme="dark"]', "[data-theme='dark']", '[data-theme=dark]', '[data-theme = "dark"]', '[data-theme = \'dark\']']) {
+      expect(themed(wrapped(pseudo, attribute)).themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    }
+    // Padding inside the parens, and around the commas of a list, is optional.
+    expect(themed(wrapped(pseudo, ' [data-theme="dark"] ')).themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    const list = parseThemedDeclarations(`${wrapped(pseudo, ' [data-theme="dark"] , .x ')} { --bg: #000; }`, undefined, { dark: wrapped(pseudo, '[data-theme="dark"], .x') });
+    expect(list.themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+  });
+
+  it('still rejects a descendant after the closing paren, whatever the spelling', () => {
+    const { themes } = parseThemedDeclarations(":is([data-theme='dark']) .card { --card: 1; }", undefined, { dark: ':is([data-theme="dark"])' });
+    expect(themes.get('dark')?.size).toBe(0);
+    const sibling = parseThemedDeclarations(':where([data-theme="dark"]) + .card { --card: 1; }', undefined, { dark: ':where([data-theme="dark"])' });
+    expect(sibling.themes.get('dark')?.size).toBe(0);
+  });
+
+  it('does not match a different value or name inside the parens', () => {
+    const themed = (css: string) => parseThemedDeclarations(css, undefined, { dark: ':is([data-theme="dark"])' });
+    expect(themed(":is([data-theme='dim']) { --bg: #000; }").themes.get('dark')?.size).toBe(0);
+    expect(themed(":is([data-scheme='dark']) { --bg: #000; }").themes.get('dark')?.size).toBe(0);
+  });
+
+  it('keeps a bare-attribute theme out of a :not() wrapper, and a .dark theme out of a :is() list descendant', () => {
+    expect(parseThemedDeclarations(":not([data-theme='dark']) { --a: 1; }", undefined, { dark: '[data-theme="dark"]' }).themes.get('dark')?.size).toBe(0);
+    expect(parseThemedDeclarations(':is(.dark, [data-theme="dark"]) .card { --b: 2; }', undefined, { dark: '.dark' }).themes.get('dark')?.size).toBe(0);
+    // The wrapper itself is the subject when the config is the wrapper.
+    const notConfig = parseThemedDeclarations(":not([data-theme='dark']) { --c: 3; }", undefined, { dark: ':not([data-theme="dark"])' });
+    expect(notConfig.themes.get('dark')).toEqual(new Map([['--c', '3']]));
+  });
 });
 
 describe('doc comments (parseThemedDeclarations)', () => {

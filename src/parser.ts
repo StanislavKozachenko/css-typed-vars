@@ -540,9 +540,11 @@ const ATTRIBUTE_VALUE = '(?:"[^"]*"|\'[^\']*\'|[^\\s\\]]*)';
 // An attribute selector `[name operator value flags]` read in a selector's
 // masked form, turned into a pattern that matches it however the stylesheet
 // spells it: spaces around every part, the value quoted with either quote or
-// unquoted. The name, the operator and the flags are matched as written —
-// they're what the selector means. Returns the pattern, and where the
-// selector ends (past its `]`).
+// unquoted. The name and the operator are matched as written — they're what
+// the selector means — while the flags are matched case-insensitively, the
+// way CSS reads them, without making the rest of the pattern
+// case-insensitive. Returns the pattern, and where the selector ends (past
+// its `]`).
 function attributePattern(masked: string, open: number): { pattern: string; end: number } {
   let i = open + 1;
   const skipWhitespace = (): void => {
@@ -550,7 +552,9 @@ function attributePattern(masked: string, open: number): { pattern: string; end:
   };
   skipWhitespace();
   const nameStart = i;
-  while (i < masked.length && !/[\s=~^$*|\]]/.test(masked[i])) i++;
+  // A name may hold a namespace separator (`[ns|attr]`); `|` only ends it
+  // where the `|=` operator starts.
+  while (i < masked.length && !/[\s=~^$*\]]/.test(masked[i]) && !(masked[i] === '|' && masked[i + 1] === '=')) i++;
   const name = masked.slice(nameStart, i);
   skipWhitespace();
   let operator = '';
@@ -574,10 +578,10 @@ function attributePattern(masked: string, open: number): { pattern: string; end:
   }
   const flagsStart = i;
   while (i < masked.length && /[\w-]/.test(masked[i])) i++;
-  const flags = masked.slice(flagsStart, i);
+  const flags = [...masked.slice(flagsStart, i)].map((flag) => /[a-z]/i.test(flag) ? `[${flag.toLowerCase()}${flag.toUpperCase()}]` : escapeRe(flag)).join('');
   skipWhitespace();
   return {
-    pattern: `\\[\\s*${escapeRe(name)}\\s*${operator ? `${escapeRe(operator)}\\s*${ATTRIBUTE_VALUE}` : ''}${flags ? `\\s+${escapeRe(flags)}` : ''}\\s*\\]`,
+    pattern: `\\[\\s*${escapeRe(name)}\\s*${operator ? `${escapeRe(operator)}\\s*${ATTRIBUTE_VALUE}` : ''}${flags ? `\\s+${flags}` : ''}\\s*\\]`,
     end: masked[i] === ']' ? i + 1 : masked.length,
   };
 }
@@ -585,8 +589,9 @@ function attributePattern(masked: string, open: number): { pattern: string; end:
 // A pattern, for group 1 to capture, that finds a selector in masked text
 // however the stylesheet spells it: an attribute value quoted with either
 // quote or unquoted, spaces around `=` and around the `>`, `+`, `~`
-// combinators. Anything else — names, the content of `()` — is matched as
-// written, as it always was: a space between two compounds is the descendant
+// combinators, and the same inside a pseudo-class's argument list, applied
+// recursively. Anything else — names, the operators — is matched as written,
+// as it always was: a space between two compounds is the descendant
 // combinator, and stays required.
 function selectorPattern(masked: string): string {
   let pattern = '';
@@ -596,26 +601,29 @@ function selectorPattern(masked: string): string {
     if (/\s/.test(char)) {
       let end = i + 1;
       while (end < masked.length && /\s/.test(masked[end])) end++;
-      // Whitespace around a combinator, or padding at either end, is the
-      // combinator's own `\s*` to match or not; anything else separates two
-      // compounds, and stays required.
-      if (end < masked.length && !'>+~'.includes(masked[end]) && (i === 0 || !'>+~'.includes(masked[i - 1]))) pattern += '\\s+';
+      // Whitespace around a combinator or a comma — and the padding inside
+      // parens or at either end — matches or not; anywhere else it separates
+      // two compounds, the descendant combinator, and stays required.
+      if (end < masked.length && i > 0 && !'>+~,'.includes(masked[end]) && !'>+~,'.includes(masked[i - 1])) pattern += '\\s+';
       i = end;
     } else if (char === '[') {
       const attribute = attributePattern(masked, i);
       pattern += attribute.pattern;
       i = attribute.end;
     } else if (char === '(') {
-      // A pseudo-class's argument list is matched as written, the way it
-      // always was: only the selector's own parts vary between spellings.
+      // A pseudo-class's argument list is a selector list too: the same
+      // rules apply to it, recursively — with its own padding optional.
       let depth = 0;
       let end = i;
       for (; end < masked.length; end++) {
         if (masked[end] === '(') depth++;
         else if (masked[end] === ')' && --depth === 0) break;
       }
-      pattern += `\\(${escapeRe(masked.slice(i + 1, end))}\\)`;
+      pattern += `\\(\\s*${selectorPattern(masked.slice(i + 1, end))}\\s*\\)`;
       i = end + 1;
+    } else if (char === ',') {
+      pattern += '\\s*,\\s*';
+      i++;
     } else if ('>+~'.includes(char)) {
       pattern += `\\s*${escapeRe(char)}\\s*`;
       i++;
@@ -638,7 +646,9 @@ function canonicalAttribute(selector: string, open: number): { canonical: string
   };
   skipWhitespace();
   const nameStart = i;
-  while (i < selector.length && !/[\s=~^$*|\]]/.test(selector[i])) i++;
+  // A name may hold a namespace separator (`[ns|attr]`); `|` only ends it
+  // where the `|=` operator starts.
+  while (i < selector.length && !/[\s=~^$*\]]/.test(selector[i]) && !(selector[i] === '|' && selector[i + 1] === '=')) i++;
   const name = selector.slice(nameStart, i);
   skipWhitespace();
   let operator = '';
@@ -678,10 +688,10 @@ function canonicalAttribute(selector: string, open: number): { canonical: string
 
 // A selector in a form its equivalent spellings all map to: an attribute
 // selector's value loses its quotes and its flags fold to lower case, the
-// spaces around `>`/`+`/`~` disappear, and any other whitespace run becomes
-// one space. `[data-theme="dark"]`, `[data-theme='dark']` and
-// `[data-theme = dark]` all read as `[data-theme = dark]`; `html > .dark` and
-// `html>.dark` as `html>.dark`.
+// spaces around `>`/`+`/`~` and around the commas of a list disappear, and
+// any other whitespace run becomes one space. `[data-theme="dark"]`,
+// `[data-theme='dark']` and `[data-theme = dark]` all read as
+// `[data-theme = dark]`; `html > .dark` and `html>.dark` as `html>.dark`.
 function canonicalSelector(selector: string): string {
   let canonical = '';
   let i = 0;
@@ -690,7 +700,9 @@ function canonicalSelector(selector: string): string {
     if (/\s/.test(char)) {
       let end = i + 1;
       while (end < selector.length && /\s/.test(selector[end])) end++;
-      if (end < selector.length && i > 0 && !'>+~'.includes(selector[end]) && !'>+~'.includes(selector[i - 1])) canonical += ' ';
+      // No space around a combinator or a comma, and none leading or
+      // trailing; anywhere else one space separates two compounds.
+      if (end < selector.length && i > 0 && !'>+~,'.includes(selector[end]) && !'>+~,'.includes(selector[i - 1])) canonical += ' ';
       i = end;
     } else if (char === '[') {
       const attribute = canonicalAttribute(selector, i);
