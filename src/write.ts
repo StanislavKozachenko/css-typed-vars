@@ -12,13 +12,20 @@ const REASONS: Record<string, string> = {
   EEXIST: 'part of its path is a file, not a directory',
 };
 
+// Whether two generated outputs are the same content: line endings alone
+// (`\n` vs `\r\n`, as a Windows checkout or editor writes them) don't make
+// one out of date. Only a `\r\n` pair is read as one; a lone `\r` stays what
+// it was, since no generator here writes one.
+export const sameGeneratedContent = (a: string, b: string): boolean =>
+  a === b || a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+
 // Writes a generated file, creating its directory first if needed. Leaves a
-// file that already has this exact content untouched, so an unchanged
+// file that already has this content untouched, so an unchanged
 // regeneration doesn't wake up file watchers (tsc --watch, a dev server, an
 // IDE) downstream. Resolves to whether the file was written.
 export async function writeOutput(path: string, content: string): Promise<boolean> {
   const current = await readFile(path, 'utf8').catch(() => null);
-  if (current === content) return false;
+  if (current !== null && sameGeneratedContent(current, content)) return false;
   try {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content, 'utf8');

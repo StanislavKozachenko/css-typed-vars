@@ -667,6 +667,47 @@ describe('checkGenerated', () => {
     await writeFile(dtsPath, 'export declare const cssVars: {};');
     expect(await checkGenerated({ input, output })).toBe(false);
   });
+
+  it('counts a CRLF copy of the output as up to date, LF as before', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'check-crlf.css');
+    const output = join(dir, 'checkCrlfVars.ts');
+    await writeFile(input, ':root { --color-primary: red; }');
+
+    await generate({ input, output });
+    const lf = await readFile(output, 'utf8');
+    expect(await checkGenerated({ input, output })).toBe(true);
+
+    // As a Windows checkout (core.autocrlf) or editor would write it.
+    await writeFile(output, lf.replace(/\n/g, '\r\n'));
+    expect(await checkGenerated({ input, output })).toBe(true);
+  });
+
+  it('counts a CRLF .d.ts sidecar as up to date too', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'check-crlf-js.css');
+    const output = join(dir, 'checkCrlfJsVars.js');
+    const dtsPath = join(dir, 'checkCrlfJsVars.d.ts');
+    await writeFile(input, ':root { --color-primary: red; }');
+
+    await generate({ input, output });
+    for (const path of [output, dtsPath]) {
+      await writeFile(path, (await readFile(path, 'utf8')).replace(/\n/g, '\r\n'));
+    }
+    expect(await checkGenerated({ input, output })).toBe(true);
+  });
+
+  it('still reports a changed value, whatever the line endings', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const input = join(dir, 'check-crlf-stale.css');
+    const output = join(dir, 'checkCrlfStaleVars.ts');
+    await writeFile(input, ':root { --color-primary: red; }');
+
+    await generate({ input, output });
+    await writeFile(output, (await readFile(output, 'utf8')).replace(/\n/g, '\r\n'));
+    await writeFile(input, ':root { --color-primary: blue; }');
+    expect(await checkGenerated({ input, output })).toBe(false);
+  });
 });
 
 describe('defineConfig', () => {
@@ -700,5 +741,22 @@ describe('generate skipping unchanged output', () => {
     await writeFile(input, ':root { --a: 1px; --b: 2px; }');
     expect(await generate({ input, output })).toBe(true);
     expect(await readFile(dts, 'utf8')).toContain("b: 'var(--b)'");
+  });
+
+  it('leaves a file that only differs in line endings untouched', async () => {
+    const { writeFile, stat, utimes } = await import('node:fs/promises');
+    const input = join(dir, 'crlf.css');
+    const output = join(dir, 'crlf-vars.ts');
+    await writeFile(input, ':root { --a: 1px; }');
+    await generate({ input, output });
+
+    // As a Windows checkout (core.autocrlf) or editor would write it: same
+    // content, CRLF endings. Regenerating must not rewrite (and re-wake) it.
+    await writeFile(output, (await readFile(output, 'utf8')).replace(/\n/g, '\r\n'));
+    const past = new Date('2020-01-01');
+    await utimes(output, past, past);
+    expect(await generate({ input, output })).toBe(false);
+    expect((await stat(output)).mtime.getTime()).toBe(past.getTime());
+    expect((await readFile(output, 'utf8')).includes('\r\n')).toBe(true);
   });
 });
