@@ -270,6 +270,48 @@ describe('a target inside :is() or :where()', () => {
     expect(parseVarDeclarations(':is(:root)[data-x] { --b: 2; }').get('--b')).toBe('2');
     expect(parseVarDeclarations(':root:hover { --c: 3; }').get('--c')).toBe('3');
   });
+
+  it.each([
+    [':is(:root, .x) .card'],
+    [':where(:root, :host) > .card'],
+    [':is(:root, :not(.x)) .card'],
+    [':is(:where(:root, .x)) .card'],
+    [':is(:where(:root, .x), .y) + .card'],
+  ])('does not read %s as a :root block', (selector) => {
+    expect(parseVarNames(`${selector} { --a: 1; }`)).toEqual([]);
+  });
+
+  it('does not read a descendant of a list that holds the theme selector as the theme block', () => {
+    const css = ':is(.dark, [data-theme="dark"]) .card { --card-bg: #000; }';
+    const { declarations, themes } = parseThemedDeclarations(css, undefined, { dark: '.dark' });
+    expect(themes.get('dark')?.size).toBe(0);
+    expect(declarations.size).toBe(0);
+  });
+
+  it('keeps a target whose list is the subject, whatever its other arguments are', () => {
+    expect(parseVarNames(':is(:root, .x .y) { --a: 1; }')).toEqual(['--a']);
+    expect(parseVarNames(':where(:root, :host):not(.light) { --a: 1; }')).toEqual(['--a']);
+    expect(parseVarNames(':is( :root , .x ) { --a: 1; }')).toEqual(['--a']);
+    expect(parseVarNames(':is(:where(:root, .x), .y) { --a: 1; }')).toEqual(['--a']);
+    expect(parseVarNames('html :is(.dark, [data-theme="dark"]) { --a: 1; }', ['.dark'])).toEqual(['--a']);
+  });
+});
+
+describe('a target inside :host()', () => {
+  it('reads :host(.dark) as the .dark block', () => {
+    const css = ':host { --bg: #fff; } :host(.dark) { --bg: #000; } :host([data-theme="dim"]) { --bg: #333; }';
+    const { declarations, themes } = parseThemedDeclarations(css, [':host'], { dark: '.dark', dim: '[data-theme="dim"]' });
+    expect(declarations).toEqual(new Map([['--bg', '#fff']]));
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    expect(themes.get('dim')).toEqual(new Map([['--bg', '#333']]));
+    expect(parseVarNames(':host(.dark) { --a: 1; }', ['.dark'])).toEqual(['--a']);
+  });
+
+  it('does not read a descendant of :host(.dark) or :host-context(.dark) as the .dark block', () => {
+    expect(parseVarNames(':host(.dark) .card { --a: 1; }', ['.dark'])).toEqual([]);
+    expect(parseVarNames(':host(.dark) ::slotted(p) { --a: 1; }', ['.dark'])).toEqual([]);
+    expect(parseVarNames(':host-context(.dark) { --a: 1; }', ['.dark'])).toEqual([]);
+  });
 });
 
 describe('parseVarDeclarations', () => {
