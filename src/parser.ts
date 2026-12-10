@@ -443,15 +443,20 @@ function enclosingPseudo(masked: string, position: number): { name: string; open
   return null;
 }
 
-// Whether `position` sits inside `:is()`/`:where()`, where a target may be a
-// valid subject even when its argument ends at `)`, `]` or `,`. An enclosing
-// `:not()`, `:has()` or other functional pseudo-class disqualifies it: the
-// target isn't the subject there.
+// The functional pseudo-classes whose argument can hold the subject of the
+// selector: `:is(.dark)`, `:where(.dark)` and `:host(.dark)` all select an
+// element that matches `.dark`.
+const SUBJECT_PSEUDOS = new Set(['is', 'where', 'host']);
+
+// Whether `position` sits inside `:is()`/`:where()`/`:host()`, where a target
+// may be a valid subject even when its argument ends at `)`, `]` or `,`. An
+// enclosing `:not()`, `:has()`, `:host-context()` or other functional
+// pseudo-class disqualifies it: the target isn't the subject there.
 function isInsideAllowedPseudo(masked: string, position: number): boolean {
   let allowed = false;
   let current = enclosingPseudo(masked, position);
   while (current) {
-    if (current.name !== 'is' && current.name !== 'where') return false;
+    if (!SUBJECT_PSEUDOS.has(current.name)) return false;
     allowed = true;
     current = enclosingPseudo(masked, current.open);
   }
@@ -462,14 +467,18 @@ function isInsideAllowedPseudo(masked: string, position: number): boolean {
 // compound suffixes only: `[data-x]`, `.class`, `#id`, `:pseudo`. A space or a
 // `>`, `+`, `~` at its top level makes the match a descendant or a sibling
 // instead. Trailing whitespace before `{` or `,` isn't a combinator. Inside an
-// allowed `:is()`/`:where()` (see isInsideAllowedPseudo) the `)`, `]` or `,`
-// ending the target's argument is accepted too, while a combinator before it
-// still rejects the target.
+// allowed pseudo-class (see isInsideAllowedPseudo) the `)` or `,` ending the
+// target's argument is accepted too, and the check goes on after the
+// pseudo-class: the other arguments of its list say nothing about the target,
+// while a combinator after its `)` rejects it as one after the target does
+// (`:is(.dark, .x) .card`).
 function isCompoundContinuation(post: string, insideAllowed: boolean): boolean {
   const text = post.trimEnd();
-  if (text === '') return true;
   let depth = 0;
   let quote: string | null = null;
+  // Past the `,` that ends the target's argument: up to the `)` of the
+  // enclosing pseudo-class, the text belongs to other arguments.
+  let otherArguments = false;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quote) {
@@ -485,16 +494,17 @@ function isCompoundContinuation(post: string, insideAllowed: boolean): boolean {
     } else if (char === ')' || char === ']') {
       if (depth > 0) depth--;
       else if (!insideAllowed) return false;
+      else otherArguments = false;
+    } else if (otherArguments || depth > 0) {
+      continue;
     } else if (char === ',') {
-      if (depth === 0) return insideAllowed;
-    } else if (depth === 0 && /[ >+~\t\n\r]/.test(char)) {
+      if (!insideAllowed) return false;
+      otherArguments = true;
+    } else if (/[ >+~\t\n\r]/.test(char)) {
       // Whitespace or a combinator after the target: it's the subject only if
-      // nothing but whitespace (and, inside :is()/:where(), the end of its
-      // argument) follows.
-      const rest = text.slice(i);
-      if (/^\s*$/.test(rest)) return true;
-      if (insideAllowed && /^\s*[,)\]]/.test(rest)) return true;
-      return false;
+      // nothing but whitespace or, inside an allowed pseudo-class, the end of
+      // its argument follows.
+      if (!insideAllowed || !/^\s*[,)]/.test(text.slice(i))) return false;
     }
   }
   return true;
@@ -502,8 +512,9 @@ function isCompoundContinuation(post: string, insideAllowed: boolean): boolean {
 
 // Whether the selector matched at `position` is the target itself in its
 // selector list, rather than a descendant or a sibling of it: `:root` in
-// `:root .card {` and `.dark` in `.dark .card` are other selectors, while
-// `html .dark`, `:where(:root)` and `:is(:root, .x)` are the target. A
+// `:root .card {` and `:is(:root, .x) .card {`, and `.dark` in `.dark .card`
+// are other selectors, while `html .dark`, `:where(:root)`, `:is(:root, .x)`
+// and `:host(.dark)` are the target. A
 // combinator *before* the target is fine — the target is the subject. An
 // at-rule target (`@theme`) has a prelude rather than a compound selector, so
 // it's always accepted (`@theme inline {`).
