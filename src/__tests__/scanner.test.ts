@@ -336,6 +336,35 @@ describe('scanCss called again', () => {
   });
 });
 
+describe('empty selectors and theme selectors', () => {
+  it('rejects an empty or blank selector', async () => {
+    for (const selectors of [[''], ['   '], ['.dark', '']]) {
+      await expect(scanCss(`${dir}/*.css`, undefined, selectors))
+        .rejects.toThrow('css-typed-vars: "selectors" must not contain an empty selector.');
+    }
+  });
+
+  it('rejects an empty or blank theme selector', async () => {
+    for (const selector of ['', '   ']) {
+      await expect(scanCss(`${dir}/*.css`, undefined, undefined, { dark: selector }))
+        .rejects.toThrow('css-typed-vars: "themes" must not contain an empty selector (theme "dark").');
+    }
+  });
+
+  it('rejects an empty or blank theme name', async () => {
+    for (const name of ['', '   ']) {
+      await expect(scanCss(`${dir}/*.css`, undefined, undefined, { [name]: '.dark' }))
+        .rejects.toThrow('css-typed-vars: "themes" must not contain an empty theme name.');
+    }
+  });
+
+  it('accepts empty selectors and themes', async () => {
+    const result = await scanCss(`${dir}/theme.css`, undefined, [], {});
+    expect(result.declarations).toEqual(new Map([['--color-primary', 'red']]));
+    expect(result.themes).toEqual(new Map());
+  });
+});
+
 describe('scanCss merging the values of several files', () => {
   let dir: string;
 
