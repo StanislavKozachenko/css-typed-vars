@@ -3,7 +3,7 @@ import { access, readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watch } from 'chokidar';
-import { createFileMatcher, globWatchRoots } from './scanner.js';
+import { createFileMatcher, globWatchRoots, selectorOptionsError } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
@@ -254,6 +254,8 @@ function validateConfig(config: unknown, tag: string): void {
       if (value !== undefined && !matches(value)) throw new CliError(`${tag}: "${key}" in the config file must be ${expected}.`);
     }
   }
+  const problem = selectorOptionsError((config as Config).selectors, (config as Config).themes ?? {});
+  if (problem) throw new CliError(`${tag}: ${problem}`);
 }
 
 function loadTargets(config: Config | Config[]): Target[] {
@@ -285,6 +287,9 @@ function validateModes(): void {
 
 function validateTarget({ options, tag }: Target, single: boolean): void {
   const { input, output, naming, group, prefix, prune, usage } = options;
+  // Selectors and theme selectors may come from flags, bypassing validateConfig.
+  const problem = selectorOptionsError(options.selectors, options.themes ?? {});
+  if (problem) throw new CliError(`${tag}: ${problem}`);
   if (naming !== undefined && !VALID_NAMINGS.includes(naming)) {
     throw new CliError(`${tag}: invalid --naming value "${naming}".${suggestNaming(String(naming))} Valid values: ${VALID_NAMINGS.join(', ')}`);
   }

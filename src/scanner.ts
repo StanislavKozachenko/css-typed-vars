@@ -8,6 +8,22 @@ function normalizePatterns(patterns: string | string[]): string[] {
   return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
 }
 
+// A blank selector (or theme selector) is not "no selector": an empty selector
+// pattern matches every rule, so it would silently read variables from the
+// whole stylesheet — or put them all in one theme. Likewise a blank theme name
+// would name a theme that can't be selected. Reject both, wherever the options
+// come from (API, plugin or CLI), instead of scanning the wrong blocks.
+export function selectorOptionsError(selectors: string[] | undefined, themes: Record<string, string>): string | null {
+  if (selectors?.some((selector) => selector.trim() === '')) {
+    return '"selectors" must not contain an empty selector.';
+  }
+  for (const [name, selector] of Object.entries(themes)) {
+    if (name.trim() === '') return '"themes" must not contain an empty theme name.';
+    if (selector.trim() === '') return `"themes" must not contain an empty selector (theme ${JSON.stringify(name)}).`;
+  }
+  return null;
+}
+
 // A negated glob (`!vendor/**`) excludes; `!(...)` is an extglob, whose `!` is
 // part of the pattern, not a negation. A leading `!` in `exclude` is no
 // re-include: the scan's own globber reads such a pattern as no exclusion at
@@ -199,6 +215,8 @@ export async function scanCss(
   selectors?: string[],
   themes: Record<string, string> = {},
 ): Promise<ScannedCss> {
+  const problem = selectorOptionsError(selectors, themes);
+  if (problem) throw new Error(`css-typed-vars: ${problem}`);
   const files = await findFiles(patterns, exclude);
   const perFile = await Promise.all(
     files.map(async (file) => {

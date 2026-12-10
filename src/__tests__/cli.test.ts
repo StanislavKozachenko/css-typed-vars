@@ -343,6 +343,50 @@ describe('CLI with a single config', () => {
     }
   });
 
+  it('rejects empty selectors and theme selectors in the config file', async () => {
+    const run = (config: unknown) => runCli({
+      'css-typed-vars.config.json': JSON.stringify(config),
+      'x.css': ':root { --a: 1; }',
+    }, []);
+    const cases: Array<[config: unknown, message: string]> = [
+      [{ input: 'x.css', output: 'vars.ts', selectors: [''] }, 'css-typed-vars: "selectors" must not contain an empty selector.'],
+      [{ input: 'x.css', output: 'vars.ts', selectors: ['   '] }, 'css-typed-vars: "selectors" must not contain an empty selector.'],
+      [{ input: 'x.css', output: 'vars.ts', themes: { dark: '' } }, 'css-typed-vars: "themes" must not contain an empty selector (theme "dark").'],
+      [{ input: 'x.css', output: 'vars.ts', themes: { dark: '   ' } }, 'css-typed-vars: "themes" must not contain an empty selector (theme "dark").'],
+      [{ input: 'x.css', output: 'vars.ts', themes: { '': '.dark' } }, 'css-typed-vars: "themes" must not contain an empty theme name.'],
+    ];
+    for (const [config, message] of cases) {
+      const { status, stderr } = await run(config);
+      expect(status).toBe(1);
+      expect(stderr.trim()).toBe(message);
+    }
+  });
+
+  it('rejects an empty selector or theme selector from a flag', async () => {
+    const emptySelector = await runCli(
+      { 'x.css': ':root { --a: 1; }' },
+      ['--input', 'x.css', '--output', 'vars.ts', '--selector', ''],
+    );
+    expect(emptySelector.status).toBe(1);
+    expect(emptySelector.stderr.trim()).toBe('css-typed-vars: "selectors" must not contain an empty selector.');
+
+    const emptyTheme = await runCli(
+      { 'x.css': ':root { --a: 1; }' },
+      ['--input', 'x.css', '--output', 'vars.ts', '--theme', 'dark=   '],
+    );
+    expect(emptyTheme.status).toBe(1);
+    expect(emptyTheme.stderr.trim()).toBe('css-typed-vars: "themes" must not contain an empty selector (theme "dark").');
+  });
+
+  it('accepts empty selectors and themes in the config file', async () => {
+    const { status, stderr } = await runCli({
+      'css-typed-vars.config.json': JSON.stringify({ input: 'x.css', output: 'vars.ts', selectors: [], themes: {} }),
+      'x.css': ':root { --a: 1; }',
+    }, []);
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+  });
+
   it('accepts every option in its documented type', async () => {
     const { status, stderr } = await runCli({
       'css-typed-vars.config.json': JSON.stringify({
