@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { writeOutput, OutputError } from './write.js';
+import { writeOutput, OutputError, sameGeneratedContent } from './write.js';
 import { scanCss, scanUsage, collectVarNames, scanReferences, noFilesMatchedMessage, type FileReference } from './scanner.js';
 import { generateCode, generateJs, generateCjs, generateDeclaration, generateTokens, warnOnCollisions, type NamingConvention, type GeneratorOptions } from './generator.js';
 import { assertPruneCompatible, partitionUnused } from './prune.js';
@@ -196,14 +196,16 @@ export async function generate(options: GenerateOptions): Promise<boolean> {
 }
 
 // Computes the output in-memory and compares it against what's already on
-// disk, without writing. Returns true when everything is up to date.
+// disk, without writing. Returns true when everything is up to date. Line
+// endings alone don't make an output stale: one saved with CRLF is the same
+// content (see sameGeneratedContent).
 export async function checkGenerated(options: GenerateOptions): Promise<boolean> {
   const { outPath, content, dtsPath, dtsContent } = await computeOutputs(options);
   const current = await readFile(outPath, 'utf8').catch(() => null);
-  if (current !== content) return false;
+  if (current === null || !sameGeneratedContent(current, content)) return false;
   if (dtsPath && dtsContent !== undefined) {
     const currentDts = await readFile(dtsPath, 'utf8').catch(() => null);
-    if (currentDts !== dtsContent) return false;
+    if (currentDts === null || !sameGeneratedContent(currentDts, dtsContent)) return false;
   }
   return true;
 }
