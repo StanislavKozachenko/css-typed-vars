@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { scanVarNames, scanVarDeclarations, scanUsedKeys, scanUsage, scanCss, createFileMatcher, globBaseDirs, globWatchRoots, findFiles } from '../scanner.js';
@@ -815,5 +815,65 @@ describe('findFiles', () => {
   it('lets a variable in a nested file override one declared above it', async () => {
     await writeFile(join(root, 'themes', 'dark.css'), ':root { --x: 2; }');
     expect((await scanCss(at('**/*.css'), '**/vendor/**')).declarations.get('--x')).toBe('2');
+  });
+});
+
+describe('createFileMatcher agrees with what the globs scan', () => {
+  let root: string;
+  let everyFile: string[];
+  const previousCwd = process.cwd();
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'css-typed-vars-agree-'));
+    await mkdir(join(root, 'vendor'), { recursive: true });
+    await mkdir(join(root, 'src'), { recursive: true });
+    for (const file of ['a.css', 'b.css', 'src/c.css', 'vendor/lib.css', 'vendor/v.css', 'readme.md']) {
+      await writeFile(join(root, file), ':root { --x: 1; }');
+    }
+    // findFiles resolves a relative glob against the working directory.
+    process.chdir(root);
+    const walk = async (dir: string, prefix = ''): Promise<string[]> => {
+      const entries = await readdir(dir, { withFileTypes: true });
+      const nested = await Promise.all(entries.map(async (entry) => {
+        const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+        return entry.isDirectory() ? walk(join(dir, entry.name), name) : [name];
+      }));
+      return nested.flat();
+    };
+    everyFile = (await walk(root)).sort();
+  });
+
+  afterAll(async () => {
+    process.chdir(previousCwd);
+    await rm(root, { recursive: true });
+  });
+
+  // What a scan reads, and what the matcher accepts, as relative names.
+  const names = (files: string[]) => files.map((file) => file.replace(/\\/g, '/').slice(root.length + 1)).sort();
+  const scanned = async (input: string | string[], exclude?: string | string[]) => names(await findFiles(input, exclude));
+  const matched = (input: string | string[], exclude?: string | string[]) => {
+    const isMatch = createFileMatcher(input, exclude, root);
+    return everyFile.filter((file) => isMatch(join(root, file).replace(/\\/g, '/'))).sort();
+  };
+
+  it.each([
+    ['a plain exclude', ['**/*.css'], ['vendor/**']],
+    ['a negated exclude, which excludes nothing', ['**/*.css'], ['!vendor/**']],
+    ['a negated exclude among plain ones', ['**/*.css'], ['vendor/**', '!vendor/v.css']],
+    ['a negated input glob', ['**/*.css', '!vendor/**'], undefined],
+    ['a negated input glob with an exclude', ['**/*.css', '!vendor/v.css'], ['vendor/**']],
+  ])('agrees with findFiles on %s', async (_name, input, exclude) => {
+    expect(matched(input, exclude)).toEqual(await scanned(input, exclude));
+  });
+
+  it('agrees with findFiles on a ./-prefixed glob and an absolute one', async () => {
+    expect(matched(['./**/*.css'], ['vendor/**'])).toEqual(await scanned(['./**/*.css'], ['vendor/**']));
+    const absolute = join(root, '**/*.css').replace(/\\/g, '/');
+    expect(matched(absolute, ['**/vendor/**', '!**/vendor/v.css'])).toEqual(await scanned(absolute, ['**/vendor/**', '!**/vendor/v.css']));
+  });
+
+  it('agrees with scanCss on the reported exclude shapes', async () => {
+    expect(names((await scanCss('**/*.css', '!vendor/**')).files)).toEqual(matched('**/*.css', '!vendor/**'));
+    expect(names((await scanCss('**/*.css', ['vendor/**', '!vendor/v.css'])).files)).toEqual(matched('**/*.css', ['vendor/**', '!vendor/v.css']));
   });
 });

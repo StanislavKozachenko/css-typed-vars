@@ -8,6 +8,13 @@ function normalizePatterns(patterns: string | string[]): string[] {
   return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
 }
 
+// A negated glob (`!vendor/**`) excludes; `!(...)` is an extglob, whose `!` is
+// part of the pattern, not a negation. A leading `!` in `exclude` is no
+// re-include: the scan's own globber reads such a pattern as no exclusion at
+// all, so it's dropped here too — picomatch would instead read it as "match
+// everything but this", flipping the exclude into its opposite.
+const isNegatedGlob = (pattern: string): boolean => pattern.startsWith('!') && pattern[1] !== '(';
+
 // The syntax a file is written in, from its extension. Anything unrecognized
 // is read as SCSS: `//` is a line comment there, as it has always been.
 function syntaxFor(file: string): CssSyntax {
@@ -59,7 +66,11 @@ async function globFiles(pattern: string, ignore: string[]): Promise<string[]> {
 export async function findFiles(patterns: string | string[], exclude?: string | string[]): Promise<string[]> {
   const normalized = normalizePatterns(patterns);
   const ignore = [
-    ...(exclude ? normalizePatterns(exclude) : []),
+    // A leading `!` in `exclude` is no re-include (see isNegatedGlob): such a
+    // pattern is read as no exclusion at all — for a relative glob, which the
+    // globber itself drops, and for an absolute one, whose ignores picomatch
+    // would otherwise read as a negation.
+    ...(exclude ? normalizePatterns(exclude).filter((p) => !isNegatedGlob(p)) : []),
     ...normalized.filter((p) => p.startsWith('!')).map((p) => p.slice(1)),
   ];
   const perGlob = await Promise.all(normalized.filter((p) => !p.startsWith('!')).map((p) => globFiles(p, ignore)));
@@ -88,8 +99,11 @@ export function createFileMatcher(
   // read it as "anything but vendor/**", matching every other file.
   const normalized = normalizePatterns(patterns);
   const include = compile(normalized.filter((p) => !p.startsWith('!')));
+  // A leading `!` in `exclude` is no re-include, here as in findFiles: such a
+  // pattern excludes nothing, instead of flipping picomatch's ignore check
+  // into a match-everything-else that rejects every file.
   const ignore = compile([
-    ...(exclude ? normalizePatterns(exclude) : []),
+    ...(exclude ? normalizePatterns(exclude).filter((p) => !isNegatedGlob(p)) : []),
     ...normalized.filter((p) => p.startsWith('!')).map((p) => p.slice(1)),
   ]);
   return (file) => {
