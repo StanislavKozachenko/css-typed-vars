@@ -1088,6 +1088,43 @@ describe('non-ASCII and escaped names', () => {
   });
 });
 
+describe('unclosed block comments', () => {
+  it('keeps the text after an unclosed /*, still reading a block that follows it', () => {
+    const css = `${'/*x'.repeat(3)}:root{--x:1}`;
+    expect(parseVarDeclarations(css).get('--x')).toBe('1');
+    expect(parseVarNames(css)).toEqual(['--x']);
+  });
+
+  it('still strips // line comments after an unclosed /* in SCSS', () => {
+    // SCSS: the line comment becomes a space, as before. Plain CSS: `//` is
+    // part of the value, so it stays.
+    expect(parseVarDeclarations(':root{--x:1/*\n// c\n}').get('--x')).toBe('1/*');
+    expect(parseVarDeclarations(':root{--x:1/*\n// c\n}', undefined, 'css').get('--x')).toBe('1/* // c');
+  });
+
+  it('still strips closed comments and leaves strings and url() alone next to an unclosed one', () => {
+    const css = ':root { --a: 1; /* a */ --b: 2; --u: url(http://x/a/*b); --s: "/* not */"; --z: 3; /* unclosed';
+    expect(parseVarDeclarations(css)).toEqual(new Map([
+      ['--a', '1'],
+      ['--b', '2'],
+      ['--u', 'url(http://x/a/*b)'],
+      ['--s', '"/* not */"'],
+      ['--z', '3'],
+    ]));
+  });
+
+  // A regression guard, not a benchmark: searching for the closing `*/` from
+  // every later `/*` took ~8 s on these inputs, the linear scan a few ms, so
+  // even a slow CI runner stays well under the bound while a regression trips it.
+  it('scans repeated unclosed /* in linear time', () => {
+    const start = performance.now();
+    expect(parseVarDeclarations(`${'/*x'.repeat(40_000)}:root{--a:1}`).get('--a')).toBe('1');
+    expect(parseVarDeclarations(`${'/*x'.repeat(50_000)}:root{--b:2}`).get('--b')).toBe('2');
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(2_500);
+  }, 30_000);
+});
+
 describe('large input', () => {
   // A scan that looks back at what it has kept, or searches a line from the
   // end for every reference, is quadratic: tens of seconds for this input.

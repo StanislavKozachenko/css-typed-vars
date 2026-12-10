@@ -64,6 +64,11 @@ function stripCommentsWithMap(text: string, syntax: CssSyntax = 'scss'): Strippe
   };
   let quote: string | null = null;
   let urlDepth = 0;
+  // Once a `/*` has no `*/` after it, no later `/*` can be a closed comment
+  // either — searching for one from each of them would scan the rest of the
+  // text every time, quadratic on `'/*x'.repeat(n)`. The rest is kept verbatim,
+  // as before (only the `//` line comments in it are still stripped).
+  let blockCommentsRemain = true;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
 
@@ -90,9 +95,12 @@ function stripCommentsWithMap(text: string, syntax: CssSyntax = 'scss'): Strippe
       continue;
     }
 
-    if (char === '/' && text[i + 1] === '*') {
+    if (blockCommentsRemain && char === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
-      if (end === -1) continue;
+      if (end === -1) {
+        blockCommentsRemain = false;
+        continue;
+      }
       comments.push([i, end + 2]);
       drop(i, end + 2);
       i = end + 1;
