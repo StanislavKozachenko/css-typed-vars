@@ -615,6 +615,97 @@ describe('real-world theme patterns', () => {
   });
 });
 
+describe('theme selector spelling', () => {
+  const darkTheme = (css: string) => parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark"]' });
+  const darkBlock = (selector: string) => darkTheme(`${selector} { --bg: #000; }`);
+
+  it('matches however the stylesheet quotes or spaces an attribute selector', () => {
+    for (const selector of [
+      '[data-theme="dark"]',
+      "[data-theme='dark']",
+      '[data-theme=dark]',
+      '[data-theme = "dark"]',
+      "[data-theme = 'dark']",
+      ':root[data-theme="dark"]',
+      ":root[data-theme='dark']",
+    ]) {
+      expect(darkBlock(selector).themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    }
+  });
+
+  it('matches spaces around a combinator, written or not', () => {
+    for (const selector of ['html > .dark', 'html >.dark', 'html> .dark', 'html>.dark', 'html  >  .dark']) {
+      const { themes } = parseThemedDeclarations(`${selector} { --bg: #000; }`, undefined, { dark: 'html > .dark' });
+      expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    }
+  });
+
+  it('reads an extra selector spelled differently, for the base scan too', () => {
+    const css = ":root[data-theme='dark'] { --a: 1; } [data-bs-theme=dark] { --b: 2; }";
+    expect(parseVarDeclarations(css, ['[data-theme="dark"]', '[data-bs-theme="dark"]'])).toEqual(new Map([['--a', '1'], ['--b', '2']]));
+  });
+
+  it('keeps the theme block out of the base values for every spelling', () => {
+    const { declarations, themes } = darkTheme(":root { --bg: #fff; } :root[data-theme='dark'] { --bg: #000; }");
+    expect(declarations.get('--bg')).toBe('#fff');
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+  });
+
+  it('does not match a different value, however spelled', () => {
+    for (const selector of ['[data-theme="dim"]', "[data-theme='gray']", '[data-theme = dim]', '[data-theme=darker]']) {
+      expect(darkBlock(selector).themes.get('dark')?.size).toBe(0);
+    }
+    expect(darkBlock('[data-scheme="dark"]').themes.get('dark')?.size).toBe(0);
+  });
+
+  it('does not match a descendant or a sibling, whatever the spelling', () => {
+    expect(darkTheme(':is(.dark, [data-theme="dark"]) .card { --card: 1; }').themes.get('dark')?.size).toBe(0);
+    const spaced = parseThemedDeclarations('html > .dark .card { --card: 1; }', undefined, { dark: 'html > .dark' });
+    expect(spaced.themes.get('dark')?.size).toBe(0);
+    for (const sibling of ['.dark + .card { --a: 1; }', '.dark ~ .card { --b: 2; }']) {
+      expect(parseThemedDeclarations(sibling, undefined, { dark: '.dark' }).themes.get('dark')?.size).toBe(0);
+    }
+  });
+
+  it('keeps reading a target inside :where()/:is()/:host(), not inside :not()', () => {
+    expect(darkTheme(":where([data-theme='dark']) { --a: 1; }").themes.get('dark')).toEqual(new Map([['--a', '1']]));
+    expect(darkTheme(":is([data-theme='dark'], .x) { --b: 2; }").themes.get('dark')).toEqual(new Map([['--b', '2']]));
+    const host = parseThemedDeclarations(":host([data-theme='dark']) { --c: 3; }", [':host'], { dark: '[data-theme="dark"]' });
+    expect(host.themes.get('dark')).toEqual(new Map([['--c', '3']]));
+    expect(darkTheme(":not([data-theme='dark']) { --d: 4; }").themes.get('dark')?.size).toBe(0);
+  });
+
+  it('keeps doc comments and values pointing at the right declaration', () => {
+    const css = ":root { --bg: #fff; }\n[data-theme='dark'] { /** Dark page. */ --bg: #000; }";
+    const { declarations, themes, docs } = darkTheme(css);
+    expect(declarations.get('--bg')).toBe('#fff');
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    expect(docs.get('--bg')).toEqual({ description: 'Dark page.' });
+  });
+
+  it('covers the real-world patterns: Bootstrap, MUI, Tailwind, html.dark', () => {
+    const css = `
+      :root { --body-bg: #fff; }
+      [data-bs-theme=dark] { --body-bg: #212529; }
+      [data-mui-color-scheme='dark'] { --body-bg: #111; }
+      .dark { --tailwind-bg: #000; }
+      html.dark { --html-bg: #000; }
+    `;
+    const { declarations, themes } = parseThemedDeclarations(css, undefined, {
+      bootstrap: '[data-bs-theme="dark"]',
+      mui: '[data-mui-color-scheme="dark"]',
+      tailwind: '.dark',
+      htmlDark: 'html.dark',
+    });
+    expect(declarations.get('--body-bg')).toBe('#fff');
+    expect(themes.get('bootstrap')).toEqual(new Map([['--body-bg', '#212529']]));
+    expect(themes.get('mui')).toEqual(new Map([['--body-bg', '#111']]));
+    // html.dark is the .dark subject too, so its value counts for both themes.
+    expect(themes.get('tailwind')).toEqual(new Map([['--tailwind-bg', '#000'], ['--html-bg', '#000']]));
+    expect(themes.get('htmlDark')).toEqual(new Map([['--html-bg', '#000']]));
+  });
+});
+
 describe('doc comments (parseThemedDeclarations)', () => {
   const css = `
     /* Colors — a section header, not a doc comment */

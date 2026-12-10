@@ -530,6 +530,216 @@ function isTargetSelector(text: string, masked: string, position: number, select
   );
 }
 
+// Escapes the metacharacters of a literal piece of a pattern.
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// An attribute value as the stylesheet may spell it: quoted with either quote
+// (its content blanked out by masking) or unquoted.
+const ATTRIBUTE_VALUE = '(?:"[^"]*"|\'[^\']*\'|[^\\s\\]]*)';
+
+// An attribute selector `[name operator value flags]` read in a selector's
+// masked form, turned into a pattern that matches it however the stylesheet
+// spells it: spaces around every part, the value quoted with either quote or
+// unquoted. The name, the operator and the flags are matched as written —
+// they're what the selector means. Returns the pattern, and where the
+// selector ends (past its `]`).
+function attributePattern(masked: string, open: number): { pattern: string; end: number } {
+  let i = open + 1;
+  const skipWhitespace = (): void => {
+    while (i < masked.length && /\s/.test(masked[i])) i++;
+  };
+  skipWhitespace();
+  const nameStart = i;
+  while (i < masked.length && !/[\s=~^$*|\]]/.test(masked[i])) i++;
+  const name = masked.slice(nameStart, i);
+  skipWhitespace();
+  let operator = '';
+  if (i < masked.length && '~|^$*='.includes(masked[i])) {
+    operator = masked[i] === '=' ? '=' : masked[i + 1] === '=' ? masked[i] + '=' : '';
+    i += operator.length;
+  }
+  // Step over the selector's own value, so flags after it are found: in the
+  // masked text a quoted value is blanks between its quotes.
+  if (operator) {
+    skipWhitespace();
+    const quote = masked[i] === '"' || masked[i] === "'" ? masked[i] : '';
+    if (quote) {
+      i++;
+      while (i < masked.length && masked[i] !== quote) i++;
+      i++;
+    } else {
+      while (i < masked.length && !/[\s\]]/.test(masked[i])) i++;
+    }
+    skipWhitespace();
+  }
+  const flagsStart = i;
+  while (i < masked.length && /[\w-]/.test(masked[i])) i++;
+  const flags = masked.slice(flagsStart, i);
+  skipWhitespace();
+  return {
+    pattern: `\\[\\s*${escapeRe(name)}\\s*${operator ? `${escapeRe(operator)}\\s*${ATTRIBUTE_VALUE}` : ''}${flags ? `\\s+${escapeRe(flags)}` : ''}\\s*\\]`,
+    end: masked[i] === ']' ? i + 1 : masked.length,
+  };
+}
+
+// A pattern, for group 1 to capture, that finds a selector in masked text
+// however the stylesheet spells it: an attribute value quoted with either
+// quote or unquoted, spaces around `=` and around the `>`, `+`, `~`
+// combinators. Anything else — names, the content of `()` — is matched as
+// written, as it always was: a space between two compounds is the descendant
+// combinator, and stays required.
+function selectorPattern(masked: string): string {
+  let pattern = '';
+  let i = 0;
+  while (i < masked.length) {
+    const char = masked[i];
+    if (/\s/.test(char)) {
+      let end = i + 1;
+      while (end < masked.length && /\s/.test(masked[end])) end++;
+      // Whitespace around a combinator, or padding at either end, is the
+      // combinator's own `\s*` to match or not; anything else separates two
+      // compounds, and stays required.
+      if (end < masked.length && !'>+~'.includes(masked[end]) && (i === 0 || !'>+~'.includes(masked[i - 1]))) pattern += '\\s+';
+      i = end;
+    } else if (char === '[') {
+      const attribute = attributePattern(masked, i);
+      pattern += attribute.pattern;
+      i = attribute.end;
+    } else if (char === '(') {
+      // A pseudo-class's argument list is matched as written, the way it
+      // always was: only the selector's own parts vary between spellings.
+      let depth = 0;
+      let end = i;
+      for (; end < masked.length; end++) {
+        if (masked[end] === '(') depth++;
+        else if (masked[end] === ')' && --depth === 0) break;
+      }
+      pattern += `\\(${escapeRe(masked.slice(i + 1, end))}\\)`;
+      i = end + 1;
+    } else if ('>+~'.includes(char)) {
+      pattern += `\\s*${escapeRe(char)}\\s*`;
+      i++;
+    } else {
+      pattern += escapeRe(char);
+      i++;
+    }
+  }
+  return pattern;
+}
+
+// An attribute selector read in raw text, in the form canonicalSelector
+// compares: `[name]`, `[name operator value]` or `[name operator value flags]`,
+// the value unquoted — quoted or not, it selects the same — and the flags
+// lower-cased. Returns that form, and where the selector ends (past its `]`).
+function canonicalAttribute(selector: string, open: number): { canonical: string; end: number } {
+  let i = open + 1;
+  const skipWhitespace = (): void => {
+    while (i < selector.length && /\s/.test(selector[i])) i++;
+  };
+  skipWhitespace();
+  const nameStart = i;
+  while (i < selector.length && !/[\s=~^$*|\]]/.test(selector[i])) i++;
+  const name = selector.slice(nameStart, i);
+  skipWhitespace();
+  let operator = '';
+  if (i < selector.length && '~|^$*='.includes(selector[i])) {
+    operator = selector[i] === '=' ? '=' : selector[i + 1] === '=' ? selector[i] + '=' : '';
+    i += operator.length;
+  }
+  let value = '';
+  if (operator) {
+    skipWhitespace();
+    const quote = selector[i] === '"' || selector[i] === "'" ? selector[i] : '';
+    if (quote) {
+      let end = i + 1;
+      while (end < selector.length) {
+        if (selector[end] === '\\') end += 2;
+        else if (selector[end] === quote) break;
+        else end++;
+      }
+      value = selector.slice(i + 1, Math.min(end, selector.length));
+      i = Math.min(end + 1, selector.length);
+    } else {
+      const valueStart = i;
+      while (i < selector.length && !/[\s\]]/.test(selector[i])) i++;
+      value = selector.slice(valueStart, i);
+    }
+    skipWhitespace();
+  }
+  const flagsStart = i;
+  while (i < selector.length && /[\w-]/.test(selector[i])) i++;
+  const flags = selector.slice(flagsStart, i).toLowerCase();
+  skipWhitespace();
+  return {
+    canonical: `[${name}${operator ? ` ${operator} ${value}` : ''}${flags ? ` ${flags}` : ''}]`,
+    end: selector[i] === ']' ? i + 1 : selector.length,
+  };
+}
+
+// A selector in a form its equivalent spellings all map to: an attribute
+// selector's value loses its quotes and its flags fold to lower case, the
+// spaces around `>`/`+`/`~` disappear, and any other whitespace run becomes
+// one space. `[data-theme="dark"]`, `[data-theme='dark']` and
+// `[data-theme = dark]` all read as `[data-theme = dark]`; `html > .dark` and
+// `html>.dark` as `html>.dark`.
+function canonicalSelector(selector: string): string {
+  let canonical = '';
+  let i = 0;
+  while (i < selector.length) {
+    const char = selector[i];
+    if (/\s/.test(char)) {
+      let end = i + 1;
+      while (end < selector.length && /\s/.test(selector[end])) end++;
+      if (end < selector.length && i > 0 && !'>+~'.includes(selector[end]) && !'>+~'.includes(selector[i - 1])) canonical += ' ';
+      i = end;
+    } else if (char === '[') {
+      const attribute = canonicalAttribute(selector, i);
+      canonical += attribute.canonical;
+      i = attribute.end;
+    } else if (char === '(') {
+      // A pseudo-class's arguments are compared with the same rules, quotes
+      // included, so `:is( .x )` reads as `:is(.x)`.
+      let depth = 0;
+      let quote: string | null = null;
+      let end = i;
+      for (; end < selector.length; end++) {
+        const inner = selector[end];
+        if (quote) {
+          const step = stepQuote(selector, end, quote);
+          if (step.closed) quote = null;
+          end += step.consumed - 1;
+        } else if (inner === '"' || inner === "'") {
+          quote = inner;
+        } else if (inner === '(') depth++;
+        else if (inner === ')' && --depth === 0) break;
+      }
+      canonical += `(${canonicalSelector(selector.slice(i + 1, end))})`;
+      i = end + 1;
+    } else if (char === '"' || char === "'") {
+      // A quoted string outside brackets and parens is kept as written.
+      let end = i + 1;
+      while (end < selector.length) {
+        if (selector[end] === '\\') end += 2;
+        else if (selector[end] === char) {
+          end++;
+          break;
+        } else end++;
+      }
+      canonical += selector.slice(i, end);
+      i = end;
+    } else {
+      canonical += char;
+      i++;
+    }
+  }
+  return canonical;
+}
+
+// Whether two selectors mean the same thing, however the stylesheet spells
+// them: quotes and spacing in an attribute selector, and spaces around the
+// combinators, make no difference — everything else is compared as written.
+const selectorEquivalent = (a: string, b: string): boolean => canonicalSelector(a) === canonicalSelector(b);
+
 // Walks every block opened by one of `selectors` in already comment-stripped
 // css, calling onBlock with the block's body, its [start, end) range (from just
 // after the opening brace to just after the closing one) and where the selector
@@ -540,17 +750,21 @@ function forEachSelectorBlock(
   onBlock: (block: string, range: Range, selector: string, position: number) => void,
 ): void {
   // A selector inside a string or a `url()` opens no block: it's looked up in
-  // the masked text, in its own masked form (`[data-theme="    "]`), and then
-  // compared as written.
+  // the masked text, in its own masked form (`[data-theme="    "]`), then
+  // compared with what the stylesheet actually wrote there.
   const masked = maskInert(stripped);
   const blocks: Array<{ block: string; range: Range; selector: string; position: number }> = [];
   for (const selector of selectors) {
-    const escaped = maskInert(selector).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const openRegex = new RegExp(`${escaped}(?![\\w-])[^{]*\\{`, 'g');
+    // The pattern accepts the selector's equivalent spellings and captures the
+    // one the stylesheet used — the masked text keeps the stripped one's
+    // positions, so the same range in it reads the selector as written —
+    // which selectorEquivalent then checks for real.
+    const openRegex = new RegExp(`(${selectorPattern(maskInert(selector))})(?![\\w-])[^{]*\\{`, 'g');
     let match: RegExpExecArray | null;
     while ((match = openRegex.exec(masked))) {
       const braceIndex = match.index + match[0].length - 1;
-      if (!stripped.startsWith(selector, match.index) || !isTargetSelector(stripped, masked, match.index, selector, braceIndex)) {
+      const written = stripped.slice(match.index, match.index + match[1].length);
+      if (!selectorEquivalent(selector, written) || !isTargetSelector(stripped, masked, match.index, written, braceIndex)) {
         openRegex.lastIndex = match.index + 1;
         continue;
       }
