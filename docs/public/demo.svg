@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="292" viewBox="0 0 720 292" role="img" aria-label="css-typed-vars --init writes a config, then generates src/cssVars.ts">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161b22"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="718" height="290" rx="12" fill="url(#bg)" stroke="#30363d"/>
+
+  <circle cx="26" cy="26" r="6" fill="#ff5f56"/>
+  <circle cx="46" cy="26" r="6" fill="#ffbd2e"/>
+  <circle cx="66" cy="26" r="6" fill="#27c93f"/>
+  <line x1="1" y1="48" x2="719" y2="48" stroke="#21262d"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+    <text x="28" y="82" fill="#7ee787">$</text>
+    <text x="46" y="82" fill="#e6edf3">npx css-typed-vars --init</text>
+
+    <text x="28" y="112" fill="#e6edf3">Created</text>
+    <text x="112" y="112" fill="#8b949e">css-typed-vars.config.js</text>
+
+    <text x="28" y="142" fill="#8b949e">  input:&#160;&#160;</text>
+    <text x="112" y="142" fill="#79c0ff">src/**/*.{css,scss,less}</text>
+
+    <text x="28" y="172" fill="#8b949e">  output:&#160;</text>
+    <text x="112" y="172" fill="#79c0ff">src/cssVars.ts</text>
+
+    <text x="28" y="222" fill="#7ee787">$</text>
+    <text x="46" y="222" fill="#e6edf3">npx css-typed-vars</text>
+
+    <text x="28" y="252" fill="#7ee787">Generated</text>
+    <text x="130" y="252" fill="#79c0ff">→ src/cssVars.ts</text>
+  </g>
+</svg>

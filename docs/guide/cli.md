@@ -1,18 +1,22 @@
 ---
-description: "The css-typed-vars command line: every flag, the config file, --watch, --check for CI, --prune and --lint-refs."
+description: "The css-typed-vars command line: --init setup, every flag, the config file, --watch, --check for CI, --prune and --lint-refs."
 ---
 
 # CLI
 
-Create a config file in your project root:
+The fastest setup is `--init`: it looks for your styles, picks an output next to them and writes the config file.
 
-```js
-// css-typed-vars.config.js
-export default {
-  input: 'src/styles/**/*.{css,scss}',
-  output: 'src/cssVars.ts',
-};
+```sh
+npx css-typed-vars --init
 ```
+
+```text
+Created css-typed-vars.config.js
+  input:  src/styles/**/*.{css,scss,less}
+  output: src/cssVars.ts
+```
+
+`--init` tries `src/styles`, `styles`, `src`, `app` and then the whole project, and writes the first glob that matches a stylesheet. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension picks ESM, CommonJS or JSON), and `--force` to replace a config that is already there. It never touches `package.json`.
 
 Then run:
 
@@ -50,6 +54,8 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 
 | Flag | Description |
 |------|-------------|
+| `--init` | Write a config file, detecting the input glob and output path — see [above](#cli). Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file |
+| `--force` | Replace the config file `--init` finds instead of refusing |
 | `--config` | Config file to use instead of looking one up in the working directory — see [Config file](#config-file) |
 | `--input` | Glob pattern for CSS/SCSS/Less files (repeatable: `--input "src/**/*.css" --input "lib/**/*.css"`). Globs are relative to the working directory; a glob that matches no file at all is an error (as it is for `--usage` and `--refs-source`) |
 | `--output` | Output file. `.ts` → TypeScript, `.js`/`.mjs`/`.cjs` → JavaScript or CommonJS + a matching `.d.ts`/`.d.mts`/`.d.cts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](/guide/design-tokens). Its directories are created as needed; a path that is one of the `--input` files is refused (compared by real path, so a different case or a symlink is caught too), so a stylesheet is never overwritten |

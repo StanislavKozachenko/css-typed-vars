@@ -19,8 +19,11 @@
 
 ```sh
 npm install -D css-typed-vars
-npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts
+npx css-typed-vars --init   # detect the styles, write the config
+npx css-typed-vars          # generate src/cssVars.ts
 ```
+
+<img src="https://stanislavkozachenko.github.io/css-typed-vars/demo.svg" alt="npx css-typed-vars --init writes a config, then npx css-typed-vars generates src/cssVars.ts" width="720" />
 
 ```css
 /* src/tokens.css */
@@ -97,7 +100,15 @@ Requires Node.js 20.19+ or 22.12+.
 
 ## CLI
 
-Create a config file in your project root:
+The fastest setup writes the config file for you:
+
+```sh
+npx css-typed-vars --init
+```
+
+It looks for your styles, picks an output next to them and writes `css-typed-vars.config.js`. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension picks ESM, CommonJS or JSON), and `--force` to replace an existing one. It never touches `package.json`.
+
+Or create the config file by hand:
 
 ```js
 // css-typed-vars.config.js
@@ -167,6 +178,8 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 
 | Flag | Description |
 |------|-------------|
+| `--init` | Write a config file, detecting the input glob and output path — see [CLI](#cli). `--input`/`--output` skip detection; `--config <file>` chooses the file |
+| `--force` | Replace the config file `--init` finds instead of refusing |
 | `--config` | Config file to use instead of looking one up in the working directory — see [Config file](#config-file) |
 | `--input` | Glob pattern for CSS/SCSS/Less files (repeatable: `--input "src/**/*.css" --input "lib/**/*.css"`). Globs are relative to the working directory; a glob that matches no file at all is an error (as it is for `--usage` and `--refs-source`) |
 | `--output` | Output file. `.ts` → TypeScript, `.js`/`.mjs`/`.cjs` → JavaScript or CommonJS + a matching `.d.ts`/`.d.mts`/`.d.cts` alongside, `.d.ts` → the declarations alone, `.json` → [design tokens](#design-tokens-dtcg). Its directories are created as needed; a path that is one of the `--input` files is refused (compared by real path, so a different case or a symlink is caught too), so a stylesheet is never overwritten |
@@ -201,6 +214,8 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 When in doubt, use `--prune-check` in CI to review what it would remove before turning on `--prune` for real.
 
 CLI flags override values from the config file.
+
+More in the docs: [Recipes](https://stanislavkozachenko.github.io/css-typed-vars/guide/recipes) (Next.js, Tailwind v4, CSS Modules, a monorepo, CI) and [Troubleshooting](https://stanislavkozachenko.github.io/css-typed-vars/guide/troubleshooting).
 
 ### Linting var() references
 
