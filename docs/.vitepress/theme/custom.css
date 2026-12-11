@@ -1,4 +1,4 @@
-/* Brand palette: VitePress defaults to green, the mark is blue. */
+﻿/* Brand palette: VitePress defaults to green, the mark is blue. */
 :root {
   --vp-c-brand-1: #2563eb;
   --vp-c-brand-2: #1d4ed8;
@@ -45,4 +45,13 @@
 
 .VPNavBar.home.top .divider .divider-line {
   opacity: 0;
+}
+/* The title's own border would stop at the sidebar, leaving a second segment. */
+.VPNavBarTitle.has-sidebar .title {
+  border-bottom-color: transparent !important;
+}
+
+/* One continuous hairline across the header, faded at both outer ends. */
+.VPNavBar.has-sidebar .divider {
+  padding-left: 0 !important;
 }
