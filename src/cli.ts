@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { access, readFile } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, extname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watch } from 'chokidar';
+import { glob } from 'tinyglobby';
 import { createFileMatcher, globWatchRoots, selectorOptionsError } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { VALID_NAMINGS, type NamingConvention } from './generator.js';
@@ -28,6 +29,8 @@ const watchMode = args.includes('--watch');
 const checkMode = args.includes('--check');
 const pruneCheckMode = args.includes('--prune-check');
 const lintRefsMode = args.includes('--lint-refs');
+const initMode = args.includes('--init');
+const forceMode = args.includes('--force');
 
 // Flags that set a target's options, as opposed to mode flags (--watch,
 // --check, ...). They can't be used with an array config, since it's
@@ -47,7 +50,7 @@ const VALUE_FLAGS = [
 ];
 const BOOLEAN_FLAGS = [
   '--group', '--prune', '--helpers', '--watch', '--check', '--prune-check', '--lint-refs',
-  '--version', '-v', '--help', '-h',
+  '--init', '--force', '--version', '-v', '--help', '-h',
 ];
 
 const HELP = `${USAGE}
@@ -77,6 +80,11 @@ Modes:
   --lint-refs             Exit 1 on var() references to undeclared variables
   --refs-ignore <name>    Name or --prefix-* pattern for --lint-refs to skip (repeatable)
   --refs-source <glob>    Source files whose var() references --lint-refs checks too (repeatable; an empty match is an error)
+
+Setup:
+  --init                  Write a config file, detecting your styles and output path
+  --force                 Replace the config file --init finds already there
+
   --version, -v           Print the version
   --help, -h              Print this help
 
@@ -176,6 +184,99 @@ async function loadConfig(): Promise<Config | Config[]> {
 }
 
 const exists = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
+
+// --init writes a config file for a project that doesn't have one. It reads the
+// working directory only: which styles are there, and whether `src` does.
+
+// The config file's extension decides what is written: an ES module, CommonJS,
+// or JSON (which gets the bundled $schema for editor completion).
+const CONFIG_FORMATS = new Map<string, 'esm' | 'cjs' | 'json'>([
+  ['.js', 'esm'], ['.mjs', 'esm'], ['.ts', 'esm'], ['.mts', 'esm'], ['.cjs', 'cjs'], ['.json', 'json'],
+]);
+
+// Narrow to broad: the first glob that matches a file is the one written, so a
+// project keeps its own styles directory rather than getting src/**.
+const INIT_INPUT_GLOBS = [
+  'src/styles/**/*.{css,scss,less}',
+  'styles/**/*.{css,scss,less}',
+  'src/**/*.{css,scss,less}',
+  'app/**/*.{css,scss,less}',
+  '**/*.{css,scss,less}',
+];
+const INIT_IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.git/**'];
+
+async function detectInput(): Promise<{ pattern: string; isFound: boolean }> {
+  for (const pattern of INIT_INPUT_GLOBS) {
+    const files = await glob(pattern, { cwd: process.cwd(), ignore: INIT_IGNORE, expandDirectories: false });
+    if (files.length > 0) return { pattern, isFound: true };
+  }
+  return { pattern: 'src/**/*.{css,scss,less}', isFound: false };
+}
+
+const detectOutput = async (): Promise<string> =>
+  (await exists(resolve(process.cwd(), 'src'))) ? 'src/cssVars.ts' : 'cssVars.ts';
+
+const quoteConfigString = (value: string): string => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+
+function configSource(format: 'esm' | 'cjs' | 'json', input: string, output: string): string {
+  if (format === 'json') {
+    return `${JSON.stringify({ $schema: './node_modules/css-typed-vars/schema.json', input, output }, null, 2)}\n`;
+  }
+  const options = `{\n  input: ${quoteConfigString(input)},\n  output: ${quoteConfigString(output)},\n}`;
+  return format === 'cjs'
+    ? `const { defineConfig } = require('css-typed-vars');\n\nmodule.exports = defineConfig(${options});\n`
+    : `import { defineConfig } from 'css-typed-vars';\n\nexport default defineConfig(${options});\n`;
+}
+
+// --init takes --input/--output (to skip detection) and --config (to choose the
+// file); every other option belongs in the file it writes.
+function validateInit(): void {
+  const combined = [
+    watchMode && '--watch', checkMode && '--check', pruneCheckMode && '--prune-check', lintRefsMode && '--lint-refs',
+  ].filter(Boolean);
+  if (combined.length > 0) throw new CliError(`css-typed-vars: --init cannot be combined with ${combined.join(', ')}.`);
+  const unsupported = OPTION_FLAGS.filter((flag) => flag !== '--input' && flag !== '--output' && args.includes(flag));
+  if (unsupported.length > 0) {
+    throw new CliError(`css-typed-vars: --init writes --input and --output only; set ${unsupported.join(', ')} in the config file it writes.`);
+  }
+}
+
+async function findConfig(): Promise<string | undefined> {
+  for (const file of CONFIG_FILES) {
+    if (await exists(resolve(process.cwd(), file))) return file;
+  }
+  return undefined;
+}
+
+async function init(): Promise<void> {
+  const explicit = getArg('--config');
+  const found = await findConfig();
+  if (explicit !== undefined && found !== undefined && explicit !== found) {
+    throw new CliError(`css-typed-vars: "${found}" already exists and would take precedence over "${explicit}". Remove it, or run --init --force without --config.`);
+  }
+  const path = explicit ?? found ?? 'css-typed-vars.config.js';
+  const existing = explicit !== undefined && await exists(resolve(process.cwd(), explicit)) ? explicit : found;
+  if (existing !== undefined && !forceMode) {
+    throw new CliError(`css-typed-vars: "${existing}" already exists. Delete it first, or run --init --force to replace it.`);
+  }
+  const format = CONFIG_FORMATS.get(extname(path).toLowerCase());
+  if (format === undefined) {
+    throw new CliError(`css-typed-vars: "${path}" must end in ${[...CONFIG_FORMATS.keys()].join(', ')}.`);
+  }
+
+  const input = getArg('--input');
+  const detected = input === undefined ? await detectInput() : { pattern: input, isFound: true };
+  const output = getArg('--output') ?? await detectOutput();
+  const target = resolve(process.cwd(), path);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, configSource(format, detected.pattern, output), 'utf8');
+
+  console.log(`Created ${path}`);
+  console.log(`  input:  ${detected.pattern}`);
+  console.log(`  output: ${output}`);
+  if (!detected.isFound) console.warn(`css-typed-vars: no CSS files found; edit "${path}" to point at your styles.`);
+  console.log('\nNext:\n  npx css-typed-vars            # generate once\n  npx css-typed-vars --watch    # keep it in sync');
+}
 
 // Warns about a key that isn't an option — most likely a typo, which would
 // otherwise be silently ignored. `$schema` (for JSON configs) is allowed.
@@ -454,6 +555,13 @@ async function main(): Promise<void> {
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     console.log(pkg.version);
     process.exit(0);
+  }
+
+  if (forceMode && !initMode) throw new CliError('css-typed-vars: --force only applies to --init.');
+  if (initMode) {
+    validateInit();
+    await init();
+    return;
   }
 
   const targets = loadTargets(await loadConfig());
