@@ -1,0 +1,48 @@
+/* Brand palette: VitePress defaults to green, the mark is blue. */
+:root {
+  --vp-c-brand-1: #2563eb;
+  --vp-c-brand-2: #1d4ed8;
+  --vp-c-brand-3: #1e40af;
+  --vp-c-brand-soft: rgba(37, 99, 235, 0.14);
+}
+
+.dark {
+  --vp-c-brand-1: #60a5fa;
+  --vp-c-brand-2: #3b82f6;
+  --vp-c-brand-3: #2563eb;
+  --vp-c-brand-soft: rgba(96, 165, 250, 0.16);
+
+  /* Pure black in the default theme: too hard against the dark background. */
+  --vp-c-gutter: #232327;
+}
+
+/*
+ * The header's default divider is a 1px var(--vp-c-gutter) line, pure black in
+ * dark mode, and it snaps in when the home page is scrolled. A brand-tinted
+ * hairline that fades at both ends and is revealed by opacity is softer.
+ */
+.VPNavBar .divider {
+  background: transparent !important;
+}
+
+.VPNavBar .divider .divider-line,
+.VPNavBar:not(.home) .divider .divider-line,
+.VPNavBar.home:not(.top) .divider .divider-line {
+  background: var(--vp-c-divider) !important;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider)) 15%,
+    color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider)) 85%,
+    transparent 100%
+  ) !important;
+}
+
+.VPNavBar .divider .divider-line {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+.VPNavBar.home.top .divider .divider-line {
+  opacity: 0;
+}
