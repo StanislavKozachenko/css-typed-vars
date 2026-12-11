@@ -61,6 +61,9 @@ export default defineConfig({
           { text: 'Naming conventions', link: '/guide/naming-conventions' },
           { text: 'Supported formats', link: '/guide/supported-formats' },
           { text: 'Design tokens', link: '/guide/design-tokens' },
+          { text: 'How it compares', link: '/guide/comparison' },
+          { text: 'Recipes', link: '/guide/recipes' },
+          { text: 'Troubleshooting', link: '/guide/troubleshooting' },
         ],
       },
       {

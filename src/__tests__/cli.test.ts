@@ -494,6 +494,111 @@ describe('CLI with an array config and an unknown key', () => {
   });
 });
 
+describe('CLI --init', () => {
+  it('detects the styles and writes a config that generates', async () => {
+    const { cwd, status, stdout } = await runCli({
+      'src/styles/tokens.css': ':root { --color-primary: #0af; }',
+      // The generated config imports the package, as it does in a real project.
+      'node_modules/css-typed-vars/package.json': JSON.stringify({ name: 'css-typed-vars', type: 'module', exports: './index.js' }),
+      'node_modules/css-typed-vars/index.js': 'export const defineConfig = (config) => config;\n',
+    }, ['--init']);
+    expect(status).toBe(0);
+    expect(stdout).toContain('Created css-typed-vars.config.js');
+    expect(stdout).toContain('input:  src/styles/**/*.{css,scss,less}');
+    expect(stdout).toContain('output: src/cssVars.ts');
+    const config = await readFile(join(cwd, 'css-typed-vars.config.js'), 'utf8');
+    expect(config).toContain("import { defineConfig } from 'css-typed-vars';");
+    expect(config).toContain("input: 'src/styles/**/*.{css,scss,less}'");
+    expect(config).toContain("output: 'src/cssVars.ts'");
+
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.status).toBe(0);
+    expect(await readFile(join(cwd, 'src/cssVars.ts'), 'utf8')).toContain("colorPrimary: 'var(--color-primary)'");
+  });
+
+  it('writes the file --config names, creating its directory', async () => {
+    const { cwd, status } = await runCli({
+      'assets/a.css': ':root { --a: 1; }',
+    }, ['--init', '--config', 'tools/tokens.config.json', '--input', 'assets/*.css', '--output', 'src/tokens.ts']);
+    expect(status).toBe(0);
+    expect(JSON.parse(await readFile(join(cwd, 'tools/tokens.config.json'), 'utf8'))).toEqual({
+      $schema: './node_modules/css-typed-vars/schema.json',
+      input: 'assets/*.css',
+      output: 'src/tokens.ts',
+    });
+  });
+
+  it('refuses to replace a file --config names unless --force is given', async () => {
+    const files = { 'tools/tokens.config.json': JSON.stringify({ input: 'x/*.css', output: 'x.ts' }) };
+    const refused = await runCli(files, ['--init', '--config', 'tools/tokens.config.json']);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('"tools/tokens.config.json" already exists.');
+
+    const replaced = await runCli(files, ['--init', '--force', '--config', 'tools/tokens.config.json', '--input', 'styles/*.css']);
+    expect(replaced.status).toBe(0);
+    expect(JSON.parse(await readFile(join(replaced.cwd, 'tools/tokens.config.json'), 'utf8')))
+      .toMatchObject({ input: 'styles/*.css' });
+  });
+
+  it('writes CommonJS for a .cjs config', async () => {
+    const { cwd, status } = await runCli({}, ['--init', '--config', 'css-typed-vars.config.cjs']);
+    expect(status).toBe(0);
+    const config = await readFile(join(cwd, 'css-typed-vars.config.cjs'), 'utf8');
+    expect(config).toContain("const { defineConfig } = require('css-typed-vars');");
+    expect(config).toContain('module.exports = defineConfig(');
+  });
+
+  it('refuses to replace an existing config unless --force is given', async () => {
+    const files = {
+      'css-typed-vars.config.json': JSON.stringify({ input: 'x/*.css', output: 'x.ts' }),
+      'src/styles/a.css': ':root { --a: 1; }',
+    };
+    const refused = await runCli(files, ['--init']);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('css-typed-vars.config.json" already exists.');
+    expect(JSON.parse(await readFile(join(refused.cwd, 'css-typed-vars.config.json'), 'utf8')))
+      .toEqual({ input: 'x/*.css', output: 'x.ts' });
+
+    const replaced = await runCli(files, ['--init', '--force']);
+    expect(replaced.status).toBe(0);
+    expect(JSON.parse(await readFile(join(replaced.cwd, 'css-typed-vars.config.json'), 'utf8'))).toMatchObject({
+      input: 'src/styles/**/*.{css,scss,less}',
+      output: 'src/cssVars.ts',
+    });
+  });
+
+  it('refuses to write a second config next to an existing one', async () => {
+    const { status, stderr } = await runCli({
+      'css-typed-vars.config.json': JSON.stringify({ input: 'x/*.css', output: 'x.ts' }),
+    }, ['--init', '--config', 'other.config.js']);
+    expect(status).toBe(1);
+    expect(stderr).toContain('would take precedence over "other.config.js"');
+  });
+
+  it('falls back to src/** when there are no styles, and says so', async () => {
+    const { cwd, status, stderr } = await runCli({}, ['--init']);
+    expect(status).toBe(0);
+    expect(stderr).toContain('no CSS files found');
+    const config = await readFile(join(cwd, 'css-typed-vars.config.js'), 'utf8');
+    expect(config).toContain("input: 'src/**/*.{css,scss,less}'");
+    expect(config).toContain("output: 'cssVars.ts'");
+  });
+
+  it('rejects a mode, an option it cannot write, or a stray --force', async () => {
+    const watch = await runCli({}, ['--init', '--watch']);
+    expect(watch.status).toBe(1);
+    expect(watch.stderr).toContain('--init cannot be combined with --watch');
+
+    const naming = await runCli({}, ['--init', '--naming', 'snake']);
+    expect(naming.status).toBe(1);
+    expect(naming.stderr).toContain('--init writes --input and --output only');
+
+    const force = await runCli({}, ['--force']);
+    expect(force.status).toBe(1);
+    expect(force.stderr).toContain('--force only applies to --init');
+  });
+});
+
 describe('CLI --watch', () => {
   // Starts the CLI in watch mode, resolving once it's watching; the returned
   // `stdout` accumulates everything printed so far.

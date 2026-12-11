@@ -18,6 +18,29 @@ npm install -D css-typed-vars
 
 Requires Node.js 20.19+ or 22.12+.
 
+## Quick setup
+
+Let the CLI find your styles and write the config file:
+
+```sh
+npx css-typed-vars --init
+```
+
+It writes `css-typed-vars.config.js` with the input glob and output path it detected, then:
+
+```sh
+npx css-typed-vars         # generate once
+npx css-typed-vars --watch # keep it in sync
+```
+
+Or pass the globs directly, without a config file:
+
+```sh
+npx css-typed-vars --input "src/styles/**/*.{css,scss}" --output src/cssVars.ts
+```
+
+![npx css-typed-vars --init writes a config, then npx css-typed-vars generates src/cssVars.ts](/demo.svg)
+
 ## Two approaches
 
 | | CLI | Plugin |
