@@ -17,41 +17,19 @@
 }
 
 /*
- * The header's default divider is a 1px var(--vp-c-gutter) line, pure black in
- * dark mode, and it snaps in when the home page is scrolled. A brand-tinted
- * hairline that fades at both ends and is revealed by opacity is softer.
+ * No rule between the header and the page. The only line there was
+ * VitePress's default divider: a 1px var(--vp-c-gutter), pure black in dark
+ * mode, that also snapped in when the home page scrolled.
  */
-.VPNavBar .divider {
-  background: transparent !important;
-}
-
+.VPNavBar .divider,
 .VPNavBar .divider .divider-line,
 .VPNavBar:not(.home) .divider .divider-line,
-.VPNavBar.home:not(.top) .divider .divider-line {
-  background: var(--vp-c-divider) !important;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider)) 15%,
-    color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider)) 85%,
-    transparent 100%
-  ) !important;
+.VPNavBar.home:not(.top) .divider .divider-line,
+.VPNavBarTitle.has-sidebar .title {
+  background: transparent !important;
+  opacity: 0 !important;
 }
 
-.VPNavBar .divider .divider-line {
-  opacity: 1;
-  transition: opacity 0.3s ease;
-}
-
-.VPNavBar.home.top .divider .divider-line {
-  opacity: 0;
-}
-/* The title's own border would stop at the sidebar, leaving a second segment. */
 .VPNavBarTitle.has-sidebar .title {
   border-bottom-color: transparent !important;
-}
-
-/* One continuous hairline across the header, faded at both outer ends. */
-.VPNavBar.has-sidebar .divider {
-  padding-left: 0 !important;
 }
