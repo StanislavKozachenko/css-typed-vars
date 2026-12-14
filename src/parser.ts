@@ -238,7 +238,7 @@ function joinLines(value: string): string {
 // How strongly a declaration holds the variable's default value: a later one
 // replaces an earlier one of the same or a lower rank, as the cascade would.
 export const Rank = {
-  /** Only applies under a condition: in an `@media`/`@supports`/`@container`/`@starting-style` rule, or a nested rule. */
+  /** Only applies under a condition: in an `@media`/`@supports`/`@container`/`@scope`/`@starting-style` rule, or a nested rule. */
   Conditional: 0,
   /** A conditional declaration flagged `!important`: it still only applies under its condition, but wins among conditional ones. */
   ConditionalImportant: 0.5,
@@ -384,9 +384,9 @@ function forEachOwnProperty(
 }
 
 // The `[start, end)` body of every conditional group rule (`@media`, `@supports`,
-// `@container`, `@starting-style`) in comment-stripped css, nested ones included.
+// `@container`, `@scope`, `@starting-style`) in comment-stripped css, nested ones included.
 function conditionalRanges(stripped: string): Range[] {
-  return atRuleRanges(stripped, /@(?:media|supports|container|starting-style)\b[^{;]*\{/gi);
+  return atRuleRanges(stripped, /@(?:media|supports|container|scope|starting-style)\b[^{;]*\{/gi);
 }
 
 // The `[start, end)` body of every `@layer` block (not the `@layer a, b;`
@@ -878,7 +878,7 @@ const BASE_SELECTORS = [':root', '@theme'];
 // The blocks are walked in source order, so the last declaration is the last
 // one written, whatever selector its block has.
 // A declaration is ranked `Rank.Conditional` when it only applies under a condition:
-// its block sits in an `@media`/`@supports`/`@container`/`@starting-style` rule, or it's in a rule
+// its block sits in an `@media`/`@supports`/`@container`/`@scope`/`@starting-style` rule, or it's in a rule
 // nested in the block (`:root { @media (...) { --x: ... } }`, `:root { .dark & { ... } }`).
 function scanDeclarations(
   css: string,
@@ -1013,7 +1013,7 @@ export interface ThemedDeclarations {
   declarations: Map<string, string>;
   /**
    * Names whose base value is conditional: only declared inside an
-   * `@media`/`@supports`/`@container`/`@starting-style` rule, or a rule nested in a base block.
+   * `@media`/`@supports`/`@container`/`@scope`/`@starting-style` rule, or a rule nested in a base block.
    */
   conditional: Set<string>;
   /** The rank of each base value's declaration, for merging the values of several files. */
