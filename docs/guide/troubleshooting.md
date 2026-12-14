@@ -40,6 +40,7 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 
 - The CLI looks in the working directory, in order: `.js`, `.mjs`, `.cjs`, `.ts`/`.mts`, `.json`. Point at another file with `--config <file>`.
 - A `.ts`/`.mts` config needs a Node.js version that strips types natively (22.18+ or 23.6+). On an older Node, use `.js`, `.mjs`, `.cjs` or `.json`.
+- A config that imports `defineConfig` from `css-typed-vars` needs the package installed in the project: with a bare `npx css-typed-vars` it fails to load (`Cannot find package 'css-typed-vars'`). Install the package, or type the file with a `/** @type {import('css-typed-vars').Config} */` comment instead, as `--init` does.
 - An unknown key is a warning with the closest option suggested; an option of the wrong type is an error.
 - Flags override the config, and option flags can't be combined with an array config — set them per target instead.
 

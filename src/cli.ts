@@ -188,10 +188,12 @@ const exists = (path: string): Promise<boolean> => access(path).then(() => true,
 // --init writes a config file for a project that doesn't have one. It reads the
 // working directory only: which styles are there, and whether `src` does.
 
-// The config file's extension decides what is written: an ES module, CommonJS,
-// or JSON (which gets the bundled $schema for editor completion).
-const CONFIG_FORMATS = new Map<string, 'esm' | 'cjs' | 'json'>([
-  ['.js', 'esm'], ['.mjs', 'esm'], ['.ts', 'esm'], ['.mts', 'esm'], ['.cjs', 'cjs'], ['.json', 'json'],
+// The config file's extension decides what is written: an ES module, a
+// TypeScript one, CommonJS, or JSON (which gets the bundled $schema for editor
+// completion).
+type ConfigFormat = 'esm' | 'ts' | 'cjs' | 'json';
+const CONFIG_FORMATS = new Map<string, ConfigFormat>([
+  ['.js', 'esm'], ['.mjs', 'esm'], ['.ts', 'ts'], ['.mts', 'ts'], ['.cjs', 'cjs'], ['.json', 'json'],
 ]);
 
 // Narrow to broad: the first glob that matches a file is the one written, so a
@@ -218,14 +220,18 @@ const detectOutput = async (): Promise<string> =>
 
 const quoteConfigString = (value: string): string => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
-function configSource(format: 'esm' | 'cjs' | 'json', input: string, output: string): string {
+// The file is typed without importing anything that has to resolve when it's
+// loaded — a JSDoc type, or a type-only import that is erased — so it works
+// when the CLI is run by a bare `npx css-typed-vars` in a project that doesn't
+// have the package installed. `defineConfig` would need it to be.
+function configSource(format: ConfigFormat, input: string, output: string): string {
   if (format === 'json') {
     return `${JSON.stringify({ $schema: './node_modules/css-typed-vars/schema.json', input, output }, null, 2)}\n`;
   }
   const options = `{\n  input: ${quoteConfigString(input)},\n  output: ${quoteConfigString(output)},\n}`;
-  return format === 'cjs'
-    ? `const { defineConfig } = require('css-typed-vars');\n\nmodule.exports = defineConfig(${options});\n`
-    : `import { defineConfig } from 'css-typed-vars';\n\nexport default defineConfig(${options});\n`;
+  if (format === 'ts') return `import type { Config } from 'css-typed-vars';\n\nexport default ${options} satisfies Config;\n`;
+  const type = "/** @type {import('css-typed-vars').Config} */";
+  return `${type}\n${format === 'cjs' ? 'module.exports =' : 'export default'} ${options};\n`;
 }
 
 // --init takes --input/--output (to skip detection) and --config (to choose the

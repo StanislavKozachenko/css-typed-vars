@@ -498,22 +498,64 @@ describe('CLI --init', () => {
   it('detects the styles and writes a config that generates', async () => {
     const { cwd, status, stdout } = await runCli({
       'src/styles/tokens.css': ':root { --color-primary: #0af; }',
-      // The generated config imports the package, as it does in a real project.
-      'node_modules/css-typed-vars/package.json': JSON.stringify({ name: 'css-typed-vars', type: 'module', exports: './index.js' }),
-      'node_modules/css-typed-vars/index.js': 'export const defineConfig = (config) => config;\n',
     }, ['--init']);
     expect(status).toBe(0);
     expect(stdout).toContain('Created css-typed-vars.config.js');
     expect(stdout).toContain('input:  src/styles/**/*.{css,scss,less}');
     expect(stdout).toContain('output: src/cssVars.ts');
     const config = await readFile(join(cwd, 'css-typed-vars.config.js'), 'utf8');
-    expect(config).toContain("import { defineConfig } from 'css-typed-vars';");
-    expect(config).toContain("input: 'src/styles/**/*.{css,scss,less}'");
-    expect(config).toContain("output: 'src/cssVars.ts'");
+    expect(config).toBe([
+      "/** @type {import('css-typed-vars').Config} */",
+      'export default {',
+      "  input: 'src/styles/**/*.{css,scss,less}',",
+      "  output: 'src/cssVars.ts',",
+      '};',
+      '',
+    ].join('\n'));
+
+    // The package isn't installed here, as when the CLI is run with a bare
+    // `npx css-typed-vars`: the config must load without resolving it.
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    expect(generated.status).toBe(0);
+    expect(await readFile(join(cwd, 'src/cssVars.ts'), 'utf8')).toContain("colorPrimary: 'var(--color-primary)'");
+  });
+
+  it.each([
+    ['css-typed-vars.config.mjs', "/** @type {import('css-typed-vars').Config} */\nexport default {"],
+    ['css-typed-vars.config.cjs', "/** @type {import('css-typed-vars').Config} */\nmodule.exports = {"],
+    ['css-typed-vars.config.json', '"$schema"'],
+  ])('writes a %s that loads without the package installed', async (file, opening) => {
+    const { cwd, status } = await runCli({ 'styles/a.css': ':root { --a: 1; }' }, ['--init', '--config', file]);
+    expect(status).toBe(0);
+    const config = await readFile(join(cwd, file), 'utf8');
+    expect(config).toContain(opening);
+    expect(config).not.toMatch(/\b(?:import|require)\b[^\n]*['"]css-typed-vars['"]\s*\)?;/);
+
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    expect(generated.status).toBe(0);
+    expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
+  });
+
+  // A `.ts` config is loaded by Node itself, which strips types from 22.18 on.
+  const stripsTypes = (([major, minor]) => major > 22 || (major === 22 && minor >= 18))(process.versions.node.split('.').map(Number));
+  it.runIf(stripsTypes)('writes a typed .ts config that loads without the package installed', async () => {
+    const { cwd, status } = await runCli({ 'styles/a.css': ':root { --a: 1; }' }, ['--init', '--config', 'css-typed-vars.config.ts']);
+    expect(status).toBe(0);
+    expect(await readFile(join(cwd, 'css-typed-vars.config.ts'), 'utf8')).toBe([
+      "import type { Config } from 'css-typed-vars';",
+      '',
+      'export default {',
+      "  input: 'styles/**/*.{css,scss,less}',",
+      "  output: 'cssVars.ts',",
+      '} satisfies Config;',
+      '',
+    ].join('\n'));
 
     const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
     expect(generated.status).toBe(0);
-    expect(await readFile(join(cwd, 'src/cssVars.ts'), 'utf8')).toContain("colorPrimary: 'var(--color-primary)'");
+    expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
   });
 
   it('writes the file --config names, creating its directory', async () => {
@@ -538,14 +580,6 @@ describe('CLI --init', () => {
     expect(replaced.status).toBe(0);
     expect(JSON.parse(await readFile(join(replaced.cwd, 'tools/tokens.config.json'), 'utf8')))
       .toMatchObject({ input: 'styles/*.css' });
-  });
-
-  it('writes CommonJS for a .cjs config', async () => {
-    const { cwd, status } = await runCli({}, ['--init', '--config', 'css-typed-vars.config.cjs']);
-    expect(status).toBe(0);
-    const config = await readFile(join(cwd, 'css-typed-vars.config.cjs'), 'utf8');
-    expect(config).toContain("const { defineConfig } = require('css-typed-vars');");
-    expect(config).toContain('module.exports = defineConfig(');
   });
 
   it('refuses to replace an existing config unless --force is given', async () => {
