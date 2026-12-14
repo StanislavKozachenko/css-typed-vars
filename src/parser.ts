@@ -603,7 +603,7 @@ function attributePattern(masked: string, open: number): { pattern: string; end:
   }
   const flagsStart = i;
   while (i < masked.length && /[\w-]/.test(masked[i])) i++;
-  const flags = [...masked.slice(flagsStart, i)].map((flag) => /[a-z]/i.test(flag) ? `[${flag.toLowerCase()}${flag.toUpperCase()}]` : escapeRe(flag)).join('');
+  const flags = anyCase(masked.slice(flagsStart, i));
   skipWhitespace();
   return {
     pattern: `\\[\\s*${escapeRe(name)}\\s*${operator ? `${escapeRe(operator)}\\s*${ATTRIBUTE_VALUE}` : ''}${flags ? `\\s+${flags}` : ''}\\s*\\]`,
@@ -652,6 +652,18 @@ function selectorPattern(masked: string): string {
     } else if ('>+~'.includes(char)) {
       pattern += `\\s*${escapeRe(char)}\\s*`;
       i++;
+    } else if (char === '\\' && i + 1 < masked.length) {
+      // An escaped character is part of a name, whatever it is: the `\:` of
+      // `.sm\:dark` starts no pseudo-class.
+      pattern += escapeRe(masked.slice(i, i + 2));
+      i += 2;
+    } else if (char === ':' || char === '@') {
+      // The name of a pseudo-class, a pseudo-element or an at-rule is a CSS
+      // keyword, read in any case (`:ROOT`, `@THEME`) — matched letter by
+      // letter, so the classes, ids and attributes around it stay as written.
+      const end = keywordEnd(masked, i + 1);
+      pattern += escapeRe(char) + anyCase(masked.slice(i + 1, end));
+      i = end;
     } else {
       pattern += escapeRe(char);
       i++;
@@ -659,6 +671,18 @@ function selectorPattern(masked: string): string {
   }
   return pattern;
 }
+
+// Where the keyword starting at `start` ends: the name after the `:` of a
+// pseudo-class or the `@` of an at-rule.
+function keywordEnd(text: string, start: number): number {
+  let end = start;
+  while (end < text.length && /[\w-]/.test(text[end])) end++;
+  return end;
+}
+
+// A pattern matching `text` in any letter case.
+const anyCase = (text: string): string =>
+  [...text].map((char) => /[a-z]/i.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : escapeRe(char)).join('');
 
 // An attribute selector read in raw text, in the form canonicalSelector
 // compares: `[name]`, `[name operator value]` or `[name operator value flags]`,
@@ -763,6 +787,15 @@ function canonicalSelector(selector: string): string {
         } else end++;
       }
       canonical += selector.slice(i, end);
+      i = end;
+    } else if (char === '\\' && i + 1 < selector.length) {
+      // An escaped character, kept with its escape (see selectorPattern).
+      canonical += selector.slice(i, i + 2);
+      i += 2;
+    } else if (char === ':' || char === '@') {
+      // A pseudo-class or at-rule name is a keyword: `:ROOT` reads as `:root`.
+      const end = keywordEnd(selector, i + 1);
+      canonical += selector.slice(i, end).toLowerCase();
       i = end;
     } else {
       canonical += char;
@@ -1132,7 +1165,9 @@ export function parsePropertyRules(css: string, syntax: CssSyntax = 'scss'): Map
   const stripped = stripComments(css, syntax);
   const rules = new Map<string, PropertyRule>();
   const maskedCss = maskInert(stripped);
-  const openRegex = new RegExp(`@property\\s+(${NAME})\\s*\\{`, 'g');
+  // The at-rule and its descriptors are keywords, read in any case; the
+  // name is captured as written — custom property names are case-sensitive.
+  const openRegex = new RegExp(`@property\\s+(${NAME})\\s*\\{`, 'gi');
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(maskedCss))) {
     const name = match[1];
@@ -1141,7 +1176,7 @@ export function parsePropertyRules(css: string, syntax: CssSyntax = 'scss'): Map
     const masked = maskQuotedContent(block);
     const rule: PropertyRule = {};
     for (const [descriptor, key] of PROPERTY_DESCRIPTORS) {
-      const descRegex = new RegExp(`(?:^|[;{\\s])${descriptor}(?=\\s*:)`);
+      const descRegex = new RegExp(`(?:^|[;{\\s])${descriptor}(?=\\s*:)`, 'i');
       const descMatch = descRegex.exec(masked);
       if (!descMatch) continue;
       const nameEnd = descMatch.index + descMatch[0].length;
@@ -1248,7 +1283,7 @@ export function parseSourceDeclaredNames(text: string): Set<string> {
 }
 
 const CSS_DECLARED_RE = new RegExp(`(?<!${NAME_CHAR}|&)(${WRITTEN_NAME})\\s*:`, 'g');
-const PROPERTY_NAME_RE = new RegExp(`@property\\s+(${NAME})`, 'g');
+const PROPERTY_NAME_RE = new RegExp(`@property\\s+(${NAME})`, 'gi');
 
 // Every custom property name declared anywhere in css — in any block, not just
 // the scanned selectors — plus every `@property`-registered name.

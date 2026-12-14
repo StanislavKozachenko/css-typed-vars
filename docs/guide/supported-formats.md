@@ -55,6 +55,7 @@ export const cssVars = {
 - A variable declared only inside a theme (`--glow` above) is still generated, with just its theme tags.
 - An `@media` theme matches by its prelude, ignoring whitespace and case, whether it wraps the base block or is nested in it (`:root { @media (prefers-color-scheme: dark) { --bg: #000; } }`). Inside it, the same blocks are read as outside: `:root`, `@theme` and every `selectors` entry — with `selectors: ['.app']`, the `.app { ... }` in `@media (prefers-color-scheme: dark) { .app { --fg: #fff; } }` is that theme's value. Other `@media` blocks are read as before.
 - A selector theme matches however the stylesheet spells it: `[data-theme="dark"]` also finds `[data-theme='dark']`, `[data-theme=dark]` and `[data-theme = "dark"]`, and `html > .dark` finds `html>.dark` — the same inside a pseudo-class's argument list (`:is([data-theme='dark'])`, with the list's commas spaced or not) — but not a different value (`[data-theme="dim"]`) or a descendant (`.dark .card`).
+- CSS keywords are read in any letter case, as a browser reads them: `:ROOT`, `@THEME`, `@MEDIA`, `@PROPERTY` and its `SYNTAX`/`INHERITS`/`INITIAL-VALUE` descriptors, and the pseudo-class of a configured selector (`:Where(.dark)`). Names stay case-sensitive: `--Brand` and `--brand` are two variables, and `.Dark` isn't `.dark`.
 - On the CLI, pass `--theme <name>=<selector>` (repeatable): `--theme dark='[data-theme="dark"]'`.
 
 ## Doc comments
