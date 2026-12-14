@@ -760,6 +760,27 @@ function canonicalSelector(selector: string): string {
 // combinators, make no difference — everything else is compared as written.
 const selectorEquivalent = (a: string, b: string): boolean => canonicalSelector(a) === canonicalSelector(b);
 
+// A selector that starts with a name — a type selector (`body`, `html.dark`)
+// rather than `.class`, `#id`, `:pseudo`, `[attribute]` or an at-rule.
+const STARTS_WITH_NAME = new RegExp(`^${NAME_CHAR}`);
+// What a name can't directly follow without being a part of something else:
+// another name character (`tbody`), the `.`, `#`, `%`, `:`, `$` or `@` that
+// makes it a class, an id, a placeholder, a pseudo-class or a variable
+// (`.body`, `#body`), or an escape.
+const NAME_PREFIX = new RegExp(`${NAME_CHAR}|[.#%:$@\\\\]`);
+
+// Whether the selector matched at `position` is the tail of a longer name
+// rather than a selector of its own: its first character is escaped — the
+// `.dark` of `.w-1\.dark`, which is the class `w-1.dark` — or, for a selector
+// that starts with a name, that name started earlier (`body` in `tbody` or
+// `.body`).
+function continuesName(text: string, position: number, startsWithName: boolean): boolean {
+  let backslashes = 0;
+  while (text[position - 1 - backslashes] === '\\') backslashes++;
+  if (backslashes % 2 === 1) return true;
+  return startsWithName && position > 0 && NAME_PREFIX.test(text[position - 1]);
+}
+
 // Walks every block opened by one of `selectors` in already comment-stripped
 // css, calling onBlock with the block's body, its [start, end) range (from just
 // after the opening brace to just after the closing one) and where the selector
@@ -779,12 +800,19 @@ function forEachSelectorBlock(
     // one the stylesheet used — the masked text keeps the stripped one's
     // positions, so the same range in it reads the selector as written —
     // which selectorEquivalent then checks for real.
-    const openRegex = new RegExp(`(${selectorPattern(maskInert(selector))})(?![\\w-])[^{]*\\{`, 'g');
+    // The name the selector ends with must end there too: `.dark` isn't
+    // `.dark-mode`, `.darké` or `.dark\:bg-black` (the class `dark:bg-black`).
+    const openRegex = new RegExp(`(${selectorPattern(maskInert(selector))})(?!${NAME_CHAR}|\\\\)[^{]*\\{`, 'g');
+    const startsWithName = STARTS_WITH_NAME.test(selector);
     let match: RegExpExecArray | null;
     while ((match = openRegex.exec(masked))) {
       const braceIndex = match.index + match[0].length - 1;
       const written = stripped.slice(match.index, match.index + match[1].length);
-      if (!selectorEquivalent(selector, written) || !isTargetSelector(stripped, masked, match.index, written, braceIndex)) {
+      if (
+        continuesName(stripped, match.index, startsWithName)
+        || !selectorEquivalent(selector, written)
+        || !isTargetSelector(stripped, masked, match.index, written, braceIndex)
+      ) {
         openRegex.lastIndex = match.index + 1;
         continue;
       }

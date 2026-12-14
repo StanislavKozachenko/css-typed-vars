@@ -615,6 +615,79 @@ describe('real-world theme patterns', () => {
   });
 });
 
+describe('a selector that is part of a longer name', () => {
+  const themes = { dark: '.dark' };
+
+  it("doesn't read an escaped class that starts with the theme's as the theme", () => {
+    // Tailwind's `dark:bg-gray-800` utility, as it's written in a stylesheet.
+    const css = String.raw`
+      .dark\:bg-gray-800 { --tw-bg-opacity: 1; }
+      .dark\/50 { --half: 1; }
+      .dark { --bg: #000; }
+    `;
+    const { themes: values, declarations } = parseThemedDeclarations(css, undefined, themes, 'css');
+    expect(values.get('dark')).toEqual(new Map([['--bg', '#000']]));
+    expect(declarations.size).toBe(0);
+  });
+
+  it("doesn't read a class whose name ends with an escaped selector as the theme", () => {
+    const css = String.raw`
+      .w-1\.dark { --a: 1; }
+      .\.dark { --b: 1; }
+      .x\#app { --c: 1; }
+      .x\:root { --d: 1; }
+    `;
+    const { themes: values, declarations } = parseThemedDeclarations(css, ['#app'], themes, 'css');
+    expect(values.get('dark')).toEqual(new Map());
+    expect(declarations.size).toBe(0);
+  });
+
+  it('still reads a selector after an escaped backslash', () => {
+    // `.x\\` is the class `x\`; the `.dark` after it is a class of its own.
+    const css = String.raw`.x\\.dark { --a: 1; }`;
+    expect(parseThemedDeclarations(css, undefined, themes, 'css').themes.get('dark')).toEqual(new Map([['--a', '1']]));
+  });
+
+  it("doesn't read a longer non-ASCII name as the selector", () => {
+    const css = '.darké { --a: 1; } :rooté { --b: 1; } .dark { --c: 1; }';
+    const { themes: values, declarations } = parseThemedDeclarations(css, undefined, themes, 'css');
+    expect(values.get('dark')).toEqual(new Map([['--c', '1']]));
+    expect(declarations.size).toBe(0);
+  });
+
+  it("doesn't read a type selector inside a longer name, a class or an id", () => {
+    const css = `
+      tbody { --a: 1; }
+      .body { --b: 1; }
+      #body { --c: 1; }
+      x-body { --d: 1; }
+      %body { --e: 1; }
+      .card:body { --f: 1; }
+    `;
+    expect(parseVarNames(css, ['body'])).toEqual([]);
+  });
+
+  it('still reads a type selector on its own, in a compound, a list or after a combinator', () => {
+    const css = `
+      body { --a: 1; }
+      html body { --b: 1; }
+      html>body { --c: 1; }
+      .x,body { --d: 1; }
+      :is(body) { --e: 1; }
+      body.home { --f: 1; }
+      }body{ --g: 1; }
+    `;
+    expect(parseVarNames(css, ['body'])).toEqual(['--a', '--b', '--c', '--d', '--e', '--f', '--g']);
+  });
+
+  it('still reads a class or an attribute selector compounded onto another', () => {
+    const css = 'html.dark { --a: 1; } .app.dark { --b: 1; } &.dark { --c: 1; } *[data-theme="dark"] { --d: 1; }';
+    const { themes: values } = parseThemedDeclarations(css, undefined, { dark: '.dark', attr: '[data-theme="dark"]' }, 'css');
+    expect([...values.get('dark')!.keys()]).toEqual(['--a', '--b', '--c']);
+    expect([...values.get('attr')!.keys()]).toEqual(['--d']);
+  });
+});
+
 describe('theme selector spelling', () => {
   const darkTheme = (css: string) => parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark"]' });
   const darkBlock = (selector: string) => darkTheme(`${selector} { --bg: #000; }`);
