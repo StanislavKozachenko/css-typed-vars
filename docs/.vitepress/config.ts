@@ -62,6 +62,7 @@ export default defineConfig({
           { text: 'Supported formats', link: '/guide/supported-formats' },
           { text: 'Design tokens', link: '/guide/design-tokens' },
           { text: 'How it compares', link: '/guide/comparison' },
+          { text: 'Migrating', link: '/guide/migrating' },
           { text: 'Recipes', link: '/guide/recipes' },
           { text: 'Troubleshooting', link: '/guide/troubleshooting' },
         ],

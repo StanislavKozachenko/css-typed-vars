@@ -67,6 +67,40 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts \
 
 Both `bg-[var(--brand)]` and Tailwind v4's `bg-(--brand)` count as references.
 
+## shadcn/ui
+
+`shadcn/ui` puts its tokens in `:root` and overrides them in `.dark`, then maps them to Tailwind in `@theme inline`. Two options beyond `input` and `output` cover the whole file:
+
+```js
+// css-typed-vars.config.js
+export default {
+  input: 'src/app/globals.css',
+  output: 'src/cssVars.ts',
+  selectors: ['.dark'],          // .dark is not read by default
+  themes: { dark: '.dark' },     // keep the dark values apart from @default
+};
+```
+
+For a `globals.css` with `--background`, `--primary`, `--radius` and the `@theme inline` block above them, the output has both the raw tokens and the Tailwind aliases, with the dark value kept as a JSDoc tag:
+
+```ts
+export const cssVars = {
+  /**
+   * @default oklch(1 0 0)
+   * @theme dark oklch(0.145 0 0)
+   */
+  background: 'var(--background)',
+  /** @default var(--background) */
+  colorBackground: 'var(--color-background)',
+  /** @default 0.625rem */
+  radius: 'var(--radius)',
+  /** @default calc(var(--radius) - 4px) */
+  radiusSm: 'var(--radius-sm)',
+} as const;
+```
+
+Components keep using `bg-background`: this only types the tokens, it does not change the stylesheet or the utilities.
+
 ## CSS Modules
 
 Custom properties are global, so `*.module.css` files are scanned like any other stylesheet:
