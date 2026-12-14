@@ -16,6 +16,19 @@ Created css-typed-vars.config.js
   output: src/cssVars.ts
 ```
 
+The file it writes is typed by a comment, not by an import, so it loads whether or not the package is installed — `npx css-typed-vars` works straight after, even in a project that only runs the CLI through `npx`:
+
+```js
+// css-typed-vars.config.js
+/** @type {import('css-typed-vars').Config} */
+export default {
+  input: 'src/styles/**/*.{css,scss,less}',
+  output: 'src/cssVars.ts',
+};
+```
+
+A `.cjs` file gets the same with `module.exports`, a `.ts`/`.mts` file a type-only `import type { Config }` with `satisfies Config`, and a `.json` file the `$schema` line.
+
 `--init` tries `src/styles`, `styles`, `src`, `app` and then the whole project, and writes the first glob that matches a stylesheet. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension picks ESM, CommonJS or JSON), and `--force` to replace a config that is already there. It never touches `package.json`.
 
 Then run:
