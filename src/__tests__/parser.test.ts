@@ -559,6 +559,39 @@ describe('parseThemedDeclarations', () => {
     expect(themes.get('dark')?.get('--b')).toBe('1');
   });
 
+  it('reads a `selectors` block inside an @media theme into the theme, like :root', () => {
+    const css = `
+      :root { --bg: #fff; }
+      .app { --fg: #000; --gap: 4px; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #000; }
+        .app { --fg: #fff; }
+        .app.wide { --gap: 8px; }
+        .app .card { --card: 1; }
+        .other { --other: 1; }
+      }
+    `;
+    const media = { dark: '@media (prefers-color-scheme: dark)' };
+    const { declarations, themes, conditional } = parseThemedDeclarations(css, ['.app'], media, 'css');
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000'], ['--fg', '#fff'], ['--gap', '8px']]));
+    expect(declarations).toEqual(new Map([['--bg', '#fff'], ['--fg', '#000'], ['--gap', '4px']]));
+    expect(conditional.size).toBe(0);
+  });
+
+  it('reads an @media theme the same without `selectors` as before', () => {
+    const css = `
+      :root { --bg: #fff; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #000; }
+        .app { --fg: #fff; }
+        @theme { --tw: 1; }
+      }
+    `;
+    const { declarations, themes } = parseThemedDeclarations(css, undefined, { dark: '@media (prefers-color-scheme: dark)' }, 'css');
+    expect(themes.get('dark')).toEqual(new Map([['--bg', '#000'], ['--tw', '1']]));
+    expect(declarations).toEqual(new Map([['--bg', '#fff']]));
+  });
+
   it('keeps a theme value declared only in a rule nested in an @media theme block', () => {
     const css = '@media (prefers-color-scheme: dark) { :root { --bg: #000; &:hover { --hover-bg: #111; } } }';
     const { themes } = parseThemedDeclarations(css, undefined, { dark: '@media (prefers-color-scheme: dark)' });
