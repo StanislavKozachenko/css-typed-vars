@@ -313,7 +313,24 @@ function forEachProperty(
   }
 }
 
-const inRanges = (ranges: Range[], position: number) => ranges.some(([start, end]) => position >= start && position < end);
+// A test for whether a position falls in one of `ranges`. The ranges are
+// merged into disjoint spans in order once, so each test is a binary search:
+// trying every range for every declaration is quadratic on a stylesheet with
+// thousands of both (`@media` rules, nested rules, theme blocks).
+function rangeLookup(ranges: Range[]): (position: number) => boolean {
+  const spans: Range[] = [];
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    const last = spans[spans.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else spans.push([start, end]);
+  }
+  return (position) => {
+    const index = lastAtOrBefore(spans, position, spanStart);
+    return index !== -1 && position < spans[index][1];
+  };
+}
+
+const spanStart = ([start]: Range): number => start;
 
 // The `[start, end)` body of every rule nested directly in block — `&:hover { ... }`,
 // `@media (...) { ... }` — as opposed to its own declarations. A brace in a
@@ -360,9 +377,9 @@ function forEachOwnProperty(
   offset = 0,
   skipped?: Set<string>,
 ): void {
-  const nested = nestedRanges(block);
+  const inNested = rangeLookup(nestedRanges(block));
   forEachProperty(block, (name, value, position, important) => {
-    if (!inRanges(nested, position - offset)) onProperty(name, value, position, important);
+    if (!inNested(position - offset)) onProperty(name, value, position, important);
   }, offset, skipped);
 }
 
@@ -873,15 +890,16 @@ function scanDeclarations(
   syntax: CssSyntax = 'scss',
 ): void {
   stripped ??= stripComments(css, syntax);
-  const conditional = conditionalRanges(stripped);
-  const layers = layerRanges(stripped);
+  const inConditional = rangeLookup(conditionalRanges(stripped));
+  const inLayer = rangeLookup(layerRanges(stripped));
+  const inSkipped = rangeLookup(skip);
   forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (block, [bodyStart], selector) => {
-    const nested = nestedRanges(block);
+    const inNested = rangeLookup(nestedRanges(block));
     // Tailwind puts the variables of an `@theme` block in its `theme` layer.
-    const layered = selector === '@theme' || inRanges(layers, bodyStart);
+    const layered = selector === '@theme' || inLayer(bodyStart);
     forEachProperty(block, (name, value, position, important) => {
-      if (inRanges(skip, position)) return;
-      const isConditional = inRanges(conditional, position) || inRanges(nested, position - bodyStart);
+      if (inSkipped(position)) return;
+      const isConditional = inConditional(position) || inNested(position - bodyStart);
       onProperty(name, value, position, isConditional
         ? important ? Rank.ConditionalImportant : Rank.Conditional
         : important ? Rank.Important : layered ? Rank.Layered : Rank.Plain);
@@ -1058,9 +1076,9 @@ export function parseThemedDeclarations(
       if (doc) themeDocs.set(name, doc);
     };
     const collect = (block: string, offset: number) => {
-      const nested = nestedRanges(block);
+      const inNested = rangeLookup(nestedRanges(block));
       forEachProperty(block, (name, value, position, important) => {
-        onProperty(name, value, position, important, !inRanges(nested, position - offset));
+        onProperty(name, value, position, important, !inNested(position - offset));
       }, offset, skipped);
     };
     const selector = themeSelector.trim();
