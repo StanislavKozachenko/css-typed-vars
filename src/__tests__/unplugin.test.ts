@@ -1,9 +1,9 @@
-﻿import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import plugin, { type Options } from '../unplugin.js';
+import plugin, { ambientDeclaration, writeOutputs, type Options } from '../unplugin.js';
 
 let dir: string;
 
@@ -244,6 +244,55 @@ describe('plugin Vite dev server', () => {
     const outside = join(dir, 'shared', '*.css').replace(/\\/g, '/');
     const dev = await mount({ input: outside, dts });
     expect(dev.record.added).toContain(join(dir, 'shared'));
+  });
+});
+
+describe('declaration fallback outside node_modules', () => {
+  const declaration = [
+    "export declare const cssVars: {",
+    "  colorPrimary: 'var(--color-primary)';",
+    '};',
+    '',
+    'export type CssVarName = keyof typeof cssVars;',
+    '',
+  ].join('\n');
+
+  it('wraps a declaration in the module the package exports', () => {
+    const ambient = ambientDeclaration(declaration);
+    expect(ambient).toContain("declare module 'css-typed-vars/vars' {");
+    expect(ambient).toContain('  export const cssVars: {');
+    expect(ambient).toContain('  export type CssVarName = keyof typeof cssVars;');
+    // `declare` is not allowed inside an ambient module declaration.
+    expect(ambient).not.toContain('export declare');
+  });
+
+  it('writes the ambient module when the package cannot write into node_modules', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A directory where the declaration file would go makes every write to it fail.
+    const blocked = join(dir, 'blocked', 'generated.d.ts');
+    await mkdir(blocked, { recursive: true });
+    const cwd = join(dir, 'project');
+    await writeOutputs([[blocked, declaration]], { fallbackPaths: [blocked], cwd });
+    const written = await readFile(join(cwd, '.css-typed-vars', 'vars.d.ts'), 'utf8');
+    expect(written).toContain("declare module 'css-typed-vars/vars'");
+    expect(written).toContain('colorPrimary');
+    expect(await readFile(join(cwd, '.css-typed-vars', 'vars.d.cts'), 'utf8')).toBe(written);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0][0]).toContain('add ".css-typed-vars/*.d.ts" to "include"');
+    warn.mockRestore();
+  });
+
+  it('leaves the error of an explicit dts path to the user', async () => {
+    const blocked = join(dir, 'explicit', 'vars.d.ts');
+    await mkdir(blocked, { recursive: true });
+    await expect(writeOutputs([[blocked, declaration]], { fallbackPaths: [], cwd: dir })).rejects.toThrow();
+  });
+
+  it('writes the usual path when it is writable', async () => {
+    const target = join(dir, 'writable', 'vars.d.ts');
+    await writeOutputs([[target, declaration]], { fallbackPaths: [target], cwd: dir });
+    expect(await readFile(target, 'utf8')).toBe(declaration);
+    expect(await readdir(join(dir, '.css-typed-vars')).catch(() => [])).not.toContain('vars.d.ts');
   });
 });
 
