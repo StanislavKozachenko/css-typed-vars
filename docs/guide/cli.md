@@ -1,5 +1,5 @@
 ---
-description: "The css-typed-vars command line: --init setup, every flag, the config file, --watch, --check for CI, --prune and --lint-refs."
+description: "The css-typed-vars command line: --init setup, every flag, the config file, --watch, --check for CI, --prune and --lint-refs, and the text, GitHub and JSON report formats."
 ---
 
 # CLI
@@ -60,6 +60,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.js  # .js/.mjs/.c
 npx css-typed-vars --input "src/**/*.css" --output tokens.json      # W3C design tokens (DTCG) JSON
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --selector ".dark" --selector "[data-theme='dark']"
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --check  # for CI: exits 1 if out of date
+npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --check --format github  # CI annotations
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --group  # nest keys by first name segment
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune --usage "src/**/*.{ts,tsx}"        # drop unused vars
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check --usage "src/**/*.{ts,tsx}"  # for CI
@@ -88,6 +89,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 | `--usage-exclude` | Glob of source files to exclude from the usage scan (repeatable) |
 | `--watch` | Watch the `input` files (and, with `--prune`, the `--usage` files) and regenerate on change |
 | `--check` | Check whether the output is up to date without writing; exits 1 if it would differ. Useful in CI. Can't be combined with `--watch`. |
+| `--format` | Output of `--check`, `--prune-check` and `--lint-refs`: `text` (default), `github` (GitHub Actions annotations) or `json` (one machine-readable object) — see [Machine-readable output](#machine-readable-output). Only works with those three modes, and not with `--watch` |
 | `--version`, `-v` | Print the version number and exit |
 | `--help`, `-h` | Print all options and exit. An unknown option or a stray argument (such as an unquoted glob the shell expanded) is an error |
 
@@ -270,3 +272,37 @@ css-typed-vars: 1 reference(s) to undeclared variables:
 ```
 
 It exits `1` if the file would differ (or doesn't exist yet), and `0` if it's up to date.
+
+## Machine-readable output
+
+`--check`, `--prune-check` and `--lint-refs` print their human-readable output by default (`--format text`). `--format github` turns their findings into GitHub Actions annotations, and `--format json` prints a single JSON object on stdout — nothing else. The exit code is the same as in the text format.
+
+### GitHub Actions
+
+```yaml
+# .github/workflows/ci.yml
+- run: npx css-typed-vars --check --format github
+- run: npx css-typed-vars --lint-refs --format github
+```
+
+Each lint issue becomes an annotation on the file — `::error file=<path>,line=<n>,col=<n>::<message>`, or `::warning` for a reference that has a fallback. A stale or missing output becomes `::error file=<output>::<message>`; `--prune-check` reports its unused variables the same way, with `::error::<message>` when the target has no output. `%`, `\r` and `\n` in a path or message are escaped as `%25`, `%0D` and `%0A`, and a path also escapes `:` and `,` as `%3A` and `%2C`, as GitHub requires: both would end the property value.
+
+### JSON
+
+`--format json` prints one object, so it can be piped straight into `jq` or a script:
+
+```sh
+npx css-typed-vars --prune-check --usage "src/**/*.{ts,tsx}" --format json | jq -r '.unused[].name'
+```
+
+```json
+{ "mode": "prune-check", "ok": false, "unused": [{ "key": "oldRadius", "name": "--old-radius" }] }
+```
+
+The contract, by mode:
+
+- `--check` — `{ "mode": "check", "ok": boolean, "targets": [{ "output": string, "status": "current" | "missing" | "stale" }] }`. One entry per target, in config order. `missing` means the output (or its `.d.ts` sidecar) doesn't exist; `stale` means it exists but its content differs.
+- `--lint-refs` — `{ "mode": "lint-refs", "ok": boolean, "issues": [{ "file": string, "line": number, "column": number, "severity": "error" | "warning", "name": string, "message": string }] }`. `file` is relative to the working directory, with `/` separators; `name` is the custom property name (`--color-primary`). `ok` is `false` only when an issue has `severity: "error"` — a reference with a fallback is a `warning`, as in the text output.
+- `--prune-check` — `{ "mode": "prune-check", "ok": boolean, "unused": [{ "key": string, "name": string }] }`. `name` is the CSS custom property (`--old-radius`); `key` is the key it would generate — `oldRadius`, or `old.radius` with `--group`.
+
+With an array config, `targets`, `issues` and `unused` collect the results of every target. An invalid `--format` value, or a combination without a reporting mode (or with `--watch`), is a usage error: a plain message on stderr and exit `1`, as with any other flag.

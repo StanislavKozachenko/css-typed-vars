@@ -633,6 +633,227 @@ describe('CLI --init', () => {
   });
 });
 
+describe('CLI --format', () => {
+  // Runs the CLI again in an existing project directory, to check what a
+  // previous run generated.
+  async function runIn(cwd: string, args: string[]) {
+    const result = spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: 'utf8' });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  const jsonArgs = (mode: string[], format = 'json') => [...mode, '--format', format];
+
+  describe('json', () => {
+    it('reports a missing, a stale and a current output', async () => {
+      const files = { 'x.css': ':root { --a: 1px; }' };
+      const mode = ['--input', 'x.css', '--output', 'vars.ts', '--check'];
+
+      const missing = await runCli(files, jsonArgs(mode));
+      expect(missing.status).toBe(1);
+      expect(JSON.parse(missing.stdout)).toEqual({
+        mode: 'check',
+        ok: false,
+        targets: [{ output: 'vars.ts', status: 'missing' }],
+      });
+
+      const stale = await runCli({ ...files, 'vars.ts': 'stale' }, jsonArgs(mode));
+      expect(stale.status).toBe(1);
+      expect(JSON.parse(stale.stdout)).toEqual({
+        mode: 'check',
+        ok: false,
+        targets: [{ output: 'vars.ts', status: 'stale' }],
+      });
+
+      const generated = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts']);
+      const current = await runIn(generated.cwd, jsonArgs(mode));
+      expect(current.status).toBe(0);
+      expect(JSON.parse(current.stdout)).toEqual({
+        mode: 'check',
+        ok: true,
+        targets: [{ output: 'vars.ts', status: 'current' }],
+      });
+    });
+
+    it('reports every target of an array config', async () => {
+      const generated = await runCli({
+        'css-typed-vars.config.json': twoTargets,
+        'a/x.css': ':root { --color-primary: red; }',
+        'b/x.css': ':root { --spacing-md: 8px; }',
+      }, []);
+      await rm(join(generated.cwd, 'b/vars.ts'));
+      const { status, stdout } = await runIn(generated.cwd, jsonArgs(['--check']));
+      expect(status).toBe(1);
+      expect(JSON.parse(stdout)).toEqual({
+        mode: 'check',
+        ok: false,
+        targets: [
+          { output: 'a/vars.ts', status: 'current' },
+          { output: 'b/vars.ts', status: 'missing' },
+        ],
+      });
+    });
+
+    it('reports lint issues with their position and severity', async () => {
+      const { status, stdout } = await runCli({
+        'a.css': ':root { --a: 1px; }\n.x { color: var(--missing); margin: var(--gap, 4px); }',
+      }, jsonArgs(['--input', 'a.css', '--lint-refs']));
+      expect(status).toBe(1);
+      expect(JSON.parse(stdout)).toEqual({
+        mode: 'lint-refs',
+        ok: false,
+        issues: [
+          { file: 'a.css', line: 2, column: 13, severity: 'error', name: '--missing', message: 'var(--missing) is not declared.' },
+          { file: 'a.css', line: 2, column: 37, severity: 'warning', name: '--gap', message: 'var(--gap) is not declared; the fallback value is used instead.' },
+        ],
+      });
+    });
+
+    it('passes --lint-refs with no issues, and with warnings only', async () => {
+      const clean = await runCli({ 'a.css': ':root { --a: 1px; } .x { margin: var(--a); }' }, jsonArgs(['--input', 'a.css', '--lint-refs']));
+      expect(clean.status).toBe(0);
+      expect(JSON.parse(clean.stdout)).toEqual({ mode: 'lint-refs', ok: true, issues: [] });
+
+      const warning = await runCli({ 'a.css': ':root { --a: 1px; } .x { margin: var(--gap, 4px); }' }, jsonArgs(['--input', 'a.css', '--lint-refs']));
+      expect(warning.status).toBe(0);
+      expect(JSON.parse(warning.stdout)).toMatchObject({
+        mode: 'lint-refs',
+        ok: true,
+        issues: [{ severity: 'warning', name: '--gap' }],
+      });
+    });
+
+    it('reports unused variables with their generated key', async () => {
+      const { status, stdout } = await runCli({
+        'x.css': ':root { --u: 1; --old-radius: 2px; }',
+        'src/app.ts': 'cssVars.u;',
+      }, jsonArgs(['--input', 'x.css', '--prune-check', '--usage', 'src/*.ts']));
+      expect(status).toBe(1);
+      expect(JSON.parse(stdout)).toEqual({
+        mode: 'prune-check',
+        ok: false,
+        unused: [{ key: 'oldRadius', name: '--old-radius' }],
+      });
+
+      const clean = await runCli({
+        'x.css': ':root { --u: 1; }',
+        'src/app.ts': 'cssVars.u;',
+      }, jsonArgs(['--input', 'x.css', '--prune-check', '--usage', 'src/*.ts']));
+      expect(clean.status).toBe(0);
+      expect(JSON.parse(clean.stdout)).toEqual({ mode: 'prune-check', ok: true, unused: [] });
+    });
+
+    it('prints nothing but the single object on stdout', async () => {
+      const { stdout } = await runCli({
+        'x.css': ':root { --a: 1px; } .x { color: var(--missing); }',
+      }, jsonArgs(['--input', 'x.css', '--lint-refs']));
+      expect(stdout.trim().split('\n')).toHaveLength(1);
+      expect(() => JSON.parse(stdout)).not.toThrow();
+    });
+  });
+
+  describe('github', () => {
+    it('annotates a stale and a missing output, escaping % and line breaks', async () => {
+      const files = { 'x.css': ':root { --a: 1px; }' };
+      const missing = await runCli(files, jsonArgs(['--input', 'x.css', '--output', 'va%rs.ts', '--check'], 'github'));
+      expect(missing.status).toBe(1);
+      expect(missing.stdout).toBe('::error file=va%25rs.ts::"va%25rs.ts" is out of date. Run without --check to regenerate.\n');
+
+      const newline = await runCli(files, jsonArgs(['--input', 'x.css', '--output', 'out\nname.ts', '--check'], 'github'));
+      expect(newline.status).toBe(1);
+      expect(newline.stdout).toBe('::error file=out%0Aname.ts::"out%0Aname.ts" is out of date. Run without --check to regenerate.\n');
+
+      const generated = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts']);
+      const current = await runIn(generated.cwd, jsonArgs(['--input', 'x.css', '--output', 'vars.ts', '--check'], 'github'));
+      expect(current.status).toBe(0);
+      expect(current.stdout).toBe('');
+    });
+
+    it('annotates lint issues with their file, line and column', async () => {
+      const { status, stdout } = await runCli({
+        'a.css': ':root { --a: 1px; }\n.x { color: var(--missing); margin: var(--gap, 4px); }',
+      }, jsonArgs(['--input', 'a.css', '--lint-refs'], 'github'));
+      expect(status).toBe(1);
+      expect(stdout).toBe([
+        '::error file=a.css,line=2,col=13::var(--missing) is not declared.',
+        '::warning file=a.css,line=2,col=37::var(--gap) is not declared; the fallback value is used instead.',
+        '',
+      ].join('\n'));
+
+      const clean = await runCli({ 'a.css': ':root { --a: 1px; } .x { margin: var(--a); }' }, jsonArgs(['--input', 'a.css', '--lint-refs'], 'github'));
+      expect(clean.status).toBe(0);
+      expect(clean.stdout).toBe('');
+
+      const escaped = await runCli({ 'a%1.css': '.x { color: var(--missing); }' }, jsonArgs(['--input', 'a%1.css', '--lint-refs'], 'github'));
+      expect(escaped.status).toBe(1);
+      expect(escaped.stdout).toBe('::error file=a%251.css,line=1,col=13::var(--missing) is not declared.\n');
+
+      // `,` and `:` end a property value, so a path holding one is escaped there only.
+      const comma = await runCli({ 'a,b.css': '.x { color: var(--missing); }' }, jsonArgs(['--input', 'a,b.css', '--lint-refs'], 'github'));
+      expect(comma.status).toBe(1);
+      expect(comma.stdout).toBe('::error file=a%2Cb.css,line=1,col=13::var(--missing) is not declared.\n');
+    });
+
+    it('annotates unused variables on the output, or without a file', async () => {
+      const files = {
+        'x.css': ':root { --u: 1; --v: 2; }',
+        'src/app.ts': 'cssVars.u;',
+      };
+      const withOutput = await runCli(files, jsonArgs(['--input', 'x.css', '--output', 'vars.ts', '--prune-check', '--usage', 'src/*.ts'], 'github'));
+      expect(withOutput.status).toBe(1);
+      expect(withOutput.stdout).toBe('::error file=vars.ts::1 unused variable(s): --v\n');
+
+      const noOutput = await runCli(files, jsonArgs(['--input', 'x.css', '--prune-check', '--usage', 'src/*.ts'], 'github'));
+      expect(noOutput.status).toBe(1);
+      expect(noOutput.stdout).toBe('::error::1 unused variable(s): --v\n');
+    });
+  });
+
+  it('keeps the text output as the default', async () => {
+    const files = {
+      'x.css': ':root { --a: 1px; --old: 2px; } .x { color: var(--missing); }',
+      'src/app.ts': 'cssVars.a; cssVars.missing;',
+    };
+    const cases = [
+      ['--input', 'x.css', '--output', 'vars.ts', '--check'],
+      ['--input', 'x.css', '--lint-refs'],
+      ['--input', 'x.css', '--output', 'vars.ts', '--prune-check', '--usage', 'src/*.ts'],
+    ];
+    for (const args of cases) {
+      const bare = await runCli(files, args);
+      const text = await runCli(files, [...args, '--format', 'text']);
+      expect(text.status).toBe(bare.status);
+      expect(text.stdout).toBe(bare.stdout);
+      expect(text.stderr).toBe(bare.stderr);
+    }
+  });
+
+  it('rejects --format without a reporting mode, with --watch, or with --init', async () => {
+    const files = { 'x.css': ':root { --a: 1px; }' };
+    const noMode = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--format', 'json']);
+    expect(noMode.status).toBe(1);
+    expect(noMode.stderr.trim()).toBe('css-typed-vars: --format only applies to --check, --lint-refs or --prune-check.');
+
+    const watch = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--check', '--watch', '--format', 'json']);
+    expect(watch.status).toBe(1);
+    expect(watch.stderr.trim()).toBe('css-typed-vars: --format cannot be combined with --watch.');
+
+    const init = await runCli({ 'styles/a.css': ':root { --a: 1px; }' }, ['--init', '--format', 'json']);
+    expect(init.status).toBe(1);
+    expect(init.stderr.trim()).toBe('css-typed-vars: --init cannot be combined with --format.');
+  });
+
+  it('rejects an invalid --format value, suggesting a close one', async () => {
+    const files = { 'x.css': ':root { --a: 1px; }' };
+    const invalid = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--check', '--format', 'yaml']);
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr.trim()).toBe('css-typed-vars: invalid --format value "yaml". Valid values: text, github, json');
+
+    const typo = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--check', '--format', 'jsn']);
+    expect(typo.status).toBe(1);
+    expect(typo.stderr.trim()).toBe('css-typed-vars: invalid --format value "jsn". Did you mean json? Valid values: text, github, json');
+  });
+});
+
 describe('CLI --watch', () => {
   // Starts the CLI in watch mode, resolving once it's watching; the returned
   // `stdout` accumulates everything printed so far.
