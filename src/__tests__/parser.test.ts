@@ -1208,6 +1208,53 @@ describe('blocks and declarations inside a string or url()', () => {
   });
 });
 
+describe('a brace inside an unquoted url()', () => {
+  it("doesn't end the value at a } inside url()", () => {
+    const css = ':root { --a: url(foo}bar.png); --b: 2; } :root { --c: URL( x{y}z ) no-repeat; }';
+    expect(parseVarDeclarations(css, undefined, 'css')).toEqual(new Map([
+      ['--a', 'url(foo}bar.png)'],
+      ['--b', '2'],
+      ['--c', 'URL( x{y}z ) no-repeat'],
+    ]));
+  });
+
+  it('reads the theme and the rules nested after such a value', () => {
+    const css = '.dark { --img: url(a}b.svg); &:hover { --nested: 1; } --after: 1; }';
+    const { themes, declarations } = parseThemedDeclarations(css, undefined, { dark: '.dark' }, 'css');
+    expect(themes.get('dark')).toEqual(new Map([['--img', 'url(a}b.svg)'], ['--nested', '1'], ['--after', '1']]));
+    expect(declarations.size).toBe(0);
+  });
+
+  it('still ends a value at the } of its block around a quoted or a closed url()', () => {
+    expect(parseVarDeclarations(':root { --a: url("x}y") } .b { --c: d }', undefined, 'css')).toEqual(new Map([['--a', 'url("x}y")']]));
+    expect(parseVarDeclarations(":root { --a: url( 'x)}y' ) } .b { --c: d }", undefined, 'css')).toEqual(new Map([['--a', "url( 'x)}y' )"]]));
+    expect(parseVarDeclarations(':root { --a: url(x.png) } :root { --b: 1 }', undefined, 'css')).toEqual(new Map([['--a', 'url(x.png)'], ['--b', '1']]));
+    expect(parseVarDeclarations(':root { --a: image-set(url(x.png) 1x, url(y}.png) 2x) } :root { --b: 1 }', undefined, 'css'))
+      .toEqual(new Map([['--a', 'image-set(url(x.png) 1x, url(y}.png) 2x)'], ['--b', '1']]));
+  });
+
+  it('reads a url() that is never closed as before', () => {
+    expect(parseVarDeclarations(':root { --a: url(x } :root { --b: 1; }', undefined, 'css')).toEqual(new Map([['--a', 'url(x']]));
+  });
+
+  // A regression guard: looking for the `)` of every unclosed `url(` scans the
+  // rest of the text each time — over a minute for this input, a few ms with
+  // one search.
+  it('reads repeated unclosed url( in linear time', () => {
+    const css = `:root { --a: ${'url(x '.repeat(60000)}`;
+    const start = performance.now();
+    const declarations = parseVarDeclarations(css, undefined, 'css');
+    const elapsed = performance.now() - start;
+    expect([...declarations.keys()]).toEqual(['--a']);
+    expect(elapsed).toBeLessThan(2500);
+  }, 60_000);
+
+  it("reads @property's initial-value past a } inside url()", () => {
+    const css = '@property --img { syntax: "<url>"; inherits: false; initial-value: url(a}b.png); }';
+    expect(parsePropertyRules(css, 'css').get('--img')).toEqual({ syntax: '"<url>"', inherits: 'false', initialValue: 'url(a}b.png)' });
+  });
+});
+
 describe('non-ASCII and escaped names', () => {
   const css = `
     :root {

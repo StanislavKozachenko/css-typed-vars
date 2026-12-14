@@ -193,6 +193,26 @@ function maskInert(text: string): string {
 
 const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
+// The `url(` that opens a `url()`, at the end of the text it's tested on.
+const UNQUOTED_URL = /\burl\($/i;
+
+const QUOTED = -1;
+const UNCLOSED = -2;
+
+// The index of the `)` closing the `url(` whose parenthesis is at `open`, when
+// its content is written without quotes — or QUOTED when it's quoted (the
+// quotes delimit it), UNCLOSED when it's never closed.
+function unquotedUrlEnd(text: string, open: number): number {
+  let start = open + 1;
+  while (start < text.length && /\s/.test(text[start])) start++;
+  if (text[start] === '"' || text[start] === "'") return QUOTED;
+  for (let depth = 1, end = start; end < text.length; end++) {
+    if (text[end] === '(') depth++;
+    else if (text[end] === ')' && --depth === 0) return end;
+  }
+  return UNCLOSED;
+}
+
 // Scans a property's declared value starting right after its colon, honoring
 // quoted content and brackets: a `;` or `}` inside a quoted value, or a `;`
 // inside `()`/`[]`/`{}` (`url(data:image/png;base64,...)`, SCSS `#{$x}`),
@@ -201,6 +221,7 @@ function extractValue(text: string, start: number): string {
   let i = start;
   let quote: string | null = null;
   const open: string[] = [];
+  let urlsClose = true;
   for (; i < text.length; i++) {
     const char = text[i];
     if (quote) {
@@ -212,6 +233,18 @@ function extractValue(text: string, start: number): string {
     if (char === '"' || char === "'") {
       quote = char;
       continue;
+    }
+    if (urlsClose && char === '(' && UNQUOTED_URL.test(text.slice(Math.max(0, i - 4), i + 1))) {
+      // An unquoted `url(...)` is data up to its `)`, as maskInert reads it:
+      // a `}` in it (`url(a}b.png)`) doesn't end the value. One that is never
+      // closed is left to the brackets below — and the search isn't repeated
+      // for the ones after it, which would scan the rest of the text each time.
+      const close = unquotedUrlEnd(text, i);
+      if (close >= 0) {
+        i = close;
+        continue;
+      }
+      if (close === UNCLOSED) urlsClose = false;
     }
     if (char in CLOSERS) open.push(CLOSERS[char]);
     else if (char === open[open.length - 1]) open.pop();
