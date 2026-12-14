@@ -15,7 +15,7 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 `@default` always shows the base value. A value from another block is either kept separately or treated as conditional:
 
 - Name the theme to get it as an `@theme` tag: `themes: { dark: '[data-theme="dark"]' }`, or `--theme dark='[data-theme="dark"]'`.
-- A declaration inside `@media`, `@supports`, `@container`, `@starting-style` or a nested rule never replaces an unconditional one — it's only used when there is no other value.
+- A declaration inside `@media`, `@supports`, `@container`, `@scope`, `@starting-style` or a nested rule never replaces an unconditional one — it's only used when there is no other value.
 - A declaration in `@layer` (and Tailwind's `@theme`) loses to an unlayered one, as in the cascade.
 - Between two unlayered declarations, the last file in `input` order wins, then the last in the file.
 
