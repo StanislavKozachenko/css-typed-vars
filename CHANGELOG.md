@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.19.0] - 2026-12-14
+
+### Added
+
+- treat a declaration in an @scope rule as conditional
+- read `selectors` blocks inside a theme's @media into that theme
+
+### Fixed
+
+- keep a } inside an unquoted url() in the value
+- read :root, @theme, @property and its descriptors in any letter case
+- write an --init config that loads without the package installed
+
+### Changed
+
+- say keywords are read in any case and names aren't
+- list @scope among the conditional rules
+- say an @media theme reads :root, @theme and selectors blocks
+- show the config --init writes and why it has no import
+
+---
+
+
 ## [0.18.0] - 2026-12-14
 
 ### Added
