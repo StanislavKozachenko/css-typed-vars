@@ -1343,6 +1343,19 @@ describe('the default value among several declarations', () => {
 });
 
 describe('conditional declarations', () => {
+  it('keeps the unconditional value over one in an @scope rule', () => {
+    const css = `
+      :root { --bg: white; --gap: 4px; }
+      @scope (.card) to (.content) { :root { --bg: black; --card-only: 1; } }
+      @SCOPE { :root { --gap: 8px; } }
+      @scoped { :root { --bg: other; } }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {}, 'css');
+    expect(parsed.declarations).toEqual(new Map([['--bg', 'other'], ['--gap', '4px'], ['--card-only', '1']]));
+    expect([...parsed.conditional]).toEqual(['--card-only']);
+    expect(parseVarDeclarations(css.replace('@scoped', '@scope'), undefined, 'css').get('--bg')).toBe('white');
+  });
+
   it('keeps the unconditional value over one in an @media, @supports or @container rule', () => {
     const css = `
       @supports (color: oklch(0 0 0)) { :root { --bg: oklch(1 0 0); } }
