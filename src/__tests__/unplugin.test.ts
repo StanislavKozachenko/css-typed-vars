@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+﻿import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -19,11 +19,46 @@ afterAll(async () => {
 interface Hooks {
   buildStart: (this: Context) => Promise<void>;
   load: (this: Context, id: string) => Promise<string | undefined>;
-  vite: { configResolved: (config: { command: string }) => void };
+  vite: {
+    configResolved: (config: { command: string }) => void;
+    configureServer: (server: ViteServer) => void;
+  };
 }
 interface Context {
   addWatchFile: (id: string) => void;
 }
+
+// The parts of Vite's dev server the plugin touches: the watcher it subscribes to,
+// the module graph it invalidates, and the websocket it asks for a reload on.
+interface ViteServer {
+  watcher: { on: (event: string, listener: (file: string) => void) => void; add: (dirs: string | string[]) => void };
+  moduleGraph: { getModuleById: (id: string) => unknown; invalidateModule: (mod: unknown) => void };
+  ws: { send: (message: unknown) => void };
+}
+
+// A dev server that records what the plugin does to it, and lets a test fire
+// watcher events by hand.
+function viteServer({ module = {} as unknown } = {}) {
+  const listeners = new Map<string, ((file: string) => void)[]>();
+  const record = { added: [] as string[], invalidated: [] as unknown[], sent: [] as unknown[] };
+  const server: ViteServer = {
+    watcher: {
+      on: (event, listener) => void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+      add: (dirs) => void record.added.push(...(Array.isArray(dirs) ? dirs : [dirs])),
+    },
+    moduleGraph: { getModuleById: () => module, invalidateModule: (mod) => void record.invalidated.push(mod) },
+    ws: { send: (message) => void record.sent.push(message) },
+  };
+  return {
+    server,
+    record,
+    emit: (event: string, file: string) => {
+      for (const listener of listeners.get(event) ?? []) listener(file);
+    },
+  };
+}
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A bundler context that records the files the plugin asks to watch.
 function context(): Context & { watched: string[] } {
@@ -119,6 +154,96 @@ describe('plugin watch files', () => {
     await hooks.buildStart.call(ctx);
     await hooks.load.call(ctx, '\0css-typed-vars/vars');
     expect(ctx.watched).toEqual([]);
+  });
+});
+
+describe('plugin Vite dev server', () => {
+  // A directory of its own, so a test that adds a variable cannot change the file
+  // the other tests scan.
+  const devInput = () => join(dir, 'dev', '*.css').replace(/\\/g, '/');
+
+  // Mounts the plugin as Vite does in development: `configResolved` says `serve`,
+  // then `buildStart`, then `configureServer` with the dev server.
+  async function mount(options: Options, module: unknown = {}) {
+    const dev = viteServer({ module });
+    const hooks = plugin.raw(options, { framework: 'vite' }) as unknown as Hooks;
+    hooks.vite.configResolved({ command: 'serve' });
+    await hooks.buildStart.call(context());
+    hooks.vite.configureServer(dev.server);
+    return dev;
+  }
+
+  it('regenerates the output and asks for a reload when an input file changes', async () => {
+    await mkdir(join(dir, 'dev'), { recursive: true });
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: red; }');
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = await mount({ input: devInput(), dts });
+
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: red; --color-accent: blue; }');
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(300);
+
+    expect(await readFile(dts, 'utf8')).toContain("colorAccent: 'var(--color-accent)'");
+    expect(dev.record.invalidated).toHaveLength(1);
+    expect(dev.record.sent).toEqual([{ type: 'full-reload' }]);
+  });
+
+  it('coalesces a burst of changes into one regeneration and one reload', async () => {
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = await mount({ input: devInput(), dts });
+
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: green; }');
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(20);
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(300);
+
+    expect(dev.record.sent).toEqual([{ type: 'full-reload' }]);
+  });
+
+  it('ignores a change to a file outside the input, the usage files and the output', async () => {
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = await mount({ input: devInput(), dts });
+    dev.emit('change', join(dir, 'dev', 'notes.txt'));
+    await wait(200);
+    expect(dev.record.sent).toEqual([]);
+  });
+
+  it('ignores its own output even when the usage glob matches it', async () => {
+    const dts = join(dir, 'dev', 'src', 'vars.d.ts');
+    await mkdir(join(dir, 'dev', 'src'), { recursive: true });
+    await writeFile(join(dir, 'dev', 'src', 'app.ts'), 'cssVars.colorPrimary;');
+    const dev = await mount({
+      input: devInput(),
+      dts,
+      prune: true,
+      usage: join(dir, 'dev', 'src', '*.ts').replace(/\\/g, '/'),
+    });
+    const before = await readFile(dts, 'utf8');
+    dev.emit('change', dts);
+    await wait(200);
+    expect(dev.record.sent).toEqual([]);
+    expect(await readFile(dts, 'utf8')).toBe(before);
+  });
+
+  it('regenerates without a reload when the virtual module is not in the graph', async () => {
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = await mount({ input: devInput(), dts }, null);
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: purple; --color-muted: grey; }');
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(300);
+    expect(await readFile(dts, 'utf8')).toContain('colorMuted');
+    expect(dev.record.invalidated).toEqual([]);
+    expect(dev.record.sent).toEqual([]);
+  });
+
+  it('watches the directories a glob outside the Vite root points at', async () => {
+    await mkdir(join(dir, 'shared'), { recursive: true });
+    await writeFile(join(dir, 'shared', 'b.css'), ':root { --space-md: 16px; }');
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const outside = join(dir, 'shared', '*.css').replace(/\\/g, '/');
+    const dev = await mount({ input: outside, dts });
+    expect(dev.record.added).toContain(join(dir, 'shared'));
   });
 });
 
