@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.18.0] - 2026-12-14
+
+### Added
+
+- add --init to write a config file
+
+### Fixed
+
+- don't match a selector inside an escaped or longer name
+
+### Changed
+
+- look up conditional, nested and theme ranges by binary search
+- remove the header divider
+- keep the header hairline continuous
+- brand the site and soften the header divider
+- replace the logo with a brace and a check
+- add recipes, comparison and troubleshooting
+- lead with --init in the README and the guides
+
+---
+
+
 ## [0.17.3] - 2026-12-10
 
 ### Fixed
