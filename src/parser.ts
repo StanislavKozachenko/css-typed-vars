@@ -1032,8 +1032,8 @@ export interface ThemedDeclarations {
 
 // Like parseVarDeclarations, but also collects values per theme. A theme is a
 // selector (`[data-theme="dark"]`, `.dark`) or an `@media` prelude
-// (`@media (prefers-color-scheme: dark)`, whose `:root`/`@theme` blocks are
-// read — or its own declarations, when it's nested in a block). Theme blocks
+// (`@media (prefers-color-scheme: dark)`, whose `:root`/`@theme`/`selectors`
+// blocks are read — or its own declarations, when it's nested in a block). Theme blocks
 // are excluded from the base values, so a theme can't overwrite the default
 // value. Last declaration wins, per theme.
 export function parseThemedDeclarations(
@@ -1056,7 +1056,8 @@ export function parseThemedDeclarations(
   // (the theme selector compounded onto the base one) still is.
   const maskedSelectors = maskInert(stripped);
   const basePositions = new Map<number, number[]>();
-  forEachSelectorBlock(stripped, [...BASE_SELECTORS, ...(selectors ?? [])], (_block, [start], _selector, position) => {
+  const baseSelectors = [...BASE_SELECTORS, ...(selectors ?? [])];
+  forEachSelectorBlock(stripped, baseSelectors, (_block, [start], _selector, position) => {
     const positions = basePositions.get(start);
     if (positions) positions.push(position);
     else basePositions.set(start, [position]);
@@ -1087,7 +1088,7 @@ export function parseThemedDeclarations(
         skip.push(range);
         // Nested in a block (`:root { @media (...) { --x: ... } }`), it holds the declarations itself.
         forEachOwnProperty(mediaBlock, (name, value, position, important) => onProperty(name, value, position, important, true), range[0], skipped);
-        forEachSelectorBlock(mediaBlock, BASE_SELECTORS, (block, [innerStart]) => collect(block, range[0] + innerStart));
+        forEachSelectorBlock(mediaBlock, baseSelectors, (block, [innerStart]) => collect(block, range[0] + innerStart));
       });
     } else {
       forEachSelectorBlock(stripped, [selector], (block, range, _themeSelector, position) => {
