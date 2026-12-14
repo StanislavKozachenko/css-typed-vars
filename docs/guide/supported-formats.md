@@ -27,7 +27,7 @@ export default {
   output: 'src/cssVars.ts',
   themes: {
     dark: '[data-theme="dark"]',                     // a selector...
-    contrast: '@media (prefers-contrast: more)',     // ...or an @media prelude (its :root/@theme blocks are read)
+    contrast: '@media (prefers-contrast: more)',     // ...or an @media prelude (its :root/@theme/selectors blocks are read)
   },
 };
 ```
@@ -53,7 +53,7 @@ export const cssVars = {
 
 - Theme blocks are kept out of the default value, so `@default` always shows the base (`:root`/`@theme`/`selectors`) value — except a block shared with a base selector (`:root, [data-theme="dark"] { ... }`), which contributes to both. A theme's own declarations are used; a nested `@media`/`&:hover` inside the theme doesn't override them.
 - A variable declared only inside a theme (`--glow` above) is still generated, with just its theme tags.
-- An `@media` theme matches by its prelude, ignoring whitespace and case, whether it wraps the `:root`/`@theme` block or is nested in it (`:root { @media (prefers-color-scheme: dark) { --bg: #000; } }`). Other `@media` blocks are read as before.
+- An `@media` theme matches by its prelude, ignoring whitespace and case, whether it wraps the base block or is nested in it (`:root { @media (prefers-color-scheme: dark) { --bg: #000; } }`). Inside it, the same blocks are read as outside: `:root`, `@theme` and every `selectors` entry — with `selectors: ['.app']`, the `.app { ... }` in `@media (prefers-color-scheme: dark) { .app { --fg: #fff; } }` is that theme's value. Other `@media` blocks are read as before.
 - A selector theme matches however the stylesheet spells it: `[data-theme="dark"]` also finds `[data-theme='dark']`, `[data-theme=dark]` and `[data-theme = "dark"]`, and `html > .dark` finds `html>.dark` — the same inside a pseudo-class's argument list (`:is([data-theme='dark'])`, with the list's commas spaced or not) — but not a different value (`[data-theme="dim"]`) or a descendant (`.dark .card`).
 - On the CLI, pass `--theme <name>=<selector>` (repeatable): `--theme dark='[data-theme="dark"]'`.
 
