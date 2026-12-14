@@ -721,6 +721,59 @@ describe('a selector that is part of a longer name', () => {
   });
 });
 
+describe('keywords in another case', () => {
+  it('reads :ROOT and @THEME as :root and @theme', () => {
+    const css = ':ROOT { --a: 1; } :Root { --b: 2; } @THEME { --c: 3; } @Theme inline { --d: 4; } html:ROOT { --e: 5; }';
+    expect(parseVarDeclarations(css, undefined, 'css')).toEqual(new Map([['--a', '1'], ['--b', '2'], ['--c', '3'], ['--d', '4'], ['--e', '5']]));
+  });
+
+  it('ranks an @THEME declaration as layered, like @theme', () => {
+    const css = ':root { --a: plain; } @THEME { --a: layered; --t: 1; }';
+    expect(parseVarDeclarations(css, undefined, 'css')).toEqual(new Map([['--a', 'plain'], ['--t', '1']]));
+  });
+
+  it('reads a pseudo-class of a configured selector in any case, but not a class, an id or an attribute', () => {
+    const themes = { dark: ':root.dark', where: ':where(.contrast)', attr: '[data-theme="dark"]' };
+    const css = `
+      :ROOT.dark { --a: 1; }
+      :root.DARK { --b: 1; }
+      :WHERE(.contrast) { --c: 1; }
+      :where(.CONTRAST) { --d: 1; }
+      [DATA-THEME="dark"] { --e: 1; }
+      .Dark { --f: 1; }
+    `;
+    const { themes: values, declarations } = parseThemedDeclarations(css, ['.dark'], themes, 'css');
+    expect(values.get('dark')).toEqual(new Map([['--a', '1']]));
+    expect(values.get('where')).toEqual(new Map([['--c', '1']]));
+    expect(values.get('attr')).toEqual(new Map());
+    // `:root.DARK` is still a :root block — of another class than the theme's.
+    expect(declarations).toEqual(new Map([['--b', '1']]));
+  });
+
+  it('keeps an escaped colon in a class name as written', () => {
+    const css = String.raw`.sm\:DARK { --a: 1; } .sm\:dark { --b: 1; }`;
+    expect(parseVarNames(css, [String.raw`.sm\:dark`], 'css')).toEqual(['--b']);
+  });
+
+  it('keeps custom property names case-sensitive', () => {
+    const css = ':ROOT { --Brand: 1; --brand: 2; } @PROPERTY --Brand { SYNTAX: "<number>"; INHERITS: false; INITIAL-VALUE: 0; }';
+    expect([...parseVarDeclarations(css, undefined, 'css').keys()]).toEqual(['--Brand', '--brand']);
+    expect([...parsePropertyRules(css, 'css').keys()]).toEqual(['--Brand']);
+  });
+
+  it('reads @PROPERTY and its descriptors in any case', () => {
+    const css = `
+      @PROPERTY --a { SYNTAX: '<color>'; Inherits: false; Initial-Value: red; }
+      @Property --b { syntax: "<length>"; INHERITS: true; }
+    `;
+    expect(parsePropertyRules(css, 'css')).toEqual(new Map([
+      ['--a', { syntax: "'<color>'", inherits: 'false', initialValue: 'red' }],
+      ['--b', { syntax: '"<length>"', inherits: 'true' }],
+    ]));
+    expect([...parseDeclaredNames('@PROPERTY --only { syntax: "*"; inherits: false; }', 'css')]).toEqual(['--only']);
+  });
+});
+
 describe('theme selector spelling', () => {
   const darkTheme = (css: string) => parseThemedDeclarations(css, undefined, { dark: '[data-theme="dark"]' });
   const darkBlock = (selector: string) => darkTheme(`${selector} { --bg: #000; }`);
