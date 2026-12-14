@@ -6,7 +6,7 @@ import { watch } from 'chokidar';
 import { glob } from 'tinyglobby';
 import { createFileMatcher, globWatchRoots, selectorOptionsError } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
-import { VALID_NAMINGS, type NamingConvention } from './generator.js';
+import { computeKeyPath, VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
 import { OutputError } from './write.js';
 
@@ -46,7 +46,7 @@ const USAGE = 'Usage: css-typed-vars --input <glob> --output <file> [options]';
 // (`--refs-ignore --app-height`), so it's skipped when looking for unknown flags.
 const VALUE_FLAGS = [
   '--input', '--output', '--exclude', '--prefix', '--naming', '--selector', '--theme',
-  '--usage', '--usage-exclude', '--refs-ignore', '--refs-source', '--config',
+  '--usage', '--usage-exclude', '--refs-ignore', '--refs-source', '--config', '--format',
 ];
 const BOOLEAN_FLAGS = [
   '--group', '--prune', '--helpers', '--watch', '--check', '--prune-check', '--lint-refs',
@@ -80,6 +80,7 @@ Modes:
   --lint-refs             Exit 1 on var() references to undeclared variables
   --refs-ignore <name>    Name or --prefix-* pattern for --lint-refs to skip (repeatable)
   --refs-source <glob>    Source files whose var() references --lint-refs checks too (repeatable; an empty match is an error)
+  --format <format>       Output of --check, --lint-refs and --prune-check: text (default), github or json
 
 Setup:
   --init                  Write a config file, detecting your styles and output path
@@ -392,6 +393,25 @@ function validateModes(): void {
   }
 }
 
+// Machine-readable output for the reporting modes; `text` is the output above.
+type ReportFormat = 'text' | 'github' | 'json';
+const REPORT_FORMATS: readonly ReportFormat[] = ['text', 'github', 'json'];
+
+// --format only applies to the modes that report rather than write.
+function validateFormat(): ReportFormat {
+  const value = getArg('--format');
+  if (value === undefined) return 'text';
+  if (!(REPORT_FORMATS as readonly string[]).includes(value)) {
+    throw new CliError(`css-typed-vars: invalid --format value "${value}".${suggest(value, REPORT_FORMATS)} Valid values: ${REPORT_FORMATS.join(', ')}`);
+  }
+  if (initMode) throw new CliError('css-typed-vars: --init cannot be combined with --format.');
+  if (watchMode) throw new CliError('css-typed-vars: --format cannot be combined with --watch.');
+  if (!checkMode && !pruneCheckMode && !lintRefsMode) {
+    throw new CliError('css-typed-vars: --format only applies to --check, --lint-refs or --prune-check.');
+  }
+  return value as ReportFormat;
+}
+
 function validateTarget({ options, tag }: Target, single: boolean): void {
   const { input, output, naming, group, prefix, prune, usage } = options;
   // Selectors and theme selectors may come from flags, bypassing validateConfig.
@@ -436,9 +456,79 @@ function outputPaths(output: string | undefined): Set<string> {
   return new Set([output, ...(dts ? [dts] : [])].map((path) => resolve(path)));
 }
 
-// Each mode runs for one target and resolves to whether it passed.
+// What the reporting modes found, for --format json and --format github.
+interface CheckTargetResult {
+  output: string;
+  status: 'current' | 'missing' | 'stale';
+}
 
-async function lintRefs({ options, tag }: Target): Promise<boolean> {
+interface LintIssue {
+  file: string;
+  line: number;
+  column: number;
+  severity: 'error' | 'warning';
+  name: string;
+  message: string;
+}
+
+interface UnusedVar {
+  /** The generated object key, as `computeKeyPath` makes it (`color.primary` with --group). */
+  key: string;
+  /** The CSS custom property name, e.g. `--color-primary`. */
+  name: string;
+}
+
+// Every target's results, serialized once at the end for --format json.
+interface Report {
+  format: ReportFormat;
+  checks: CheckTargetResult[];
+  issues: LintIssue[];
+  unused: UnusedVar[];
+}
+
+type JsonReport =
+  | { mode: 'check'; ok: boolean; targets: CheckTargetResult[] }
+  | { mode: 'lint-refs'; ok: boolean; issues: LintIssue[] }
+  | { mode: 'prune-check'; ok: boolean; unused: UnusedVar[] };
+
+// `%` and line breaks would otherwise be read as part of the workflow command.
+const escapeWorkflowData = (value: string): string =>
+  value.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+
+// A property value also ends at `:` or `,`, and a Windows path travels well as `/`.
+const escapeWorkflowProperty = (value: string): string =>
+  escapeWorkflowData(value.replace(/\\/g, '/')).replace(/:/g, '%3A').replace(/,/g, '%2C');
+
+// `::error file=<path>,line=<n>,col=<n>::<message>` for a lint issue.
+function issueAnnotation(issue: LintIssue): string {
+  const file = escapeWorkflowProperty(issue.file);
+  return `::${issue.severity} file=${file},line=${issue.line},col=${issue.column}::${escapeWorkflowData(issue.message)}`;
+}
+
+// `::error file=<output>::<message>`, or `::error::<message>` for a target without an output.
+function targetAnnotation(output: string | undefined, message: string): string {
+  const text = escapeWorkflowData(message);
+  return output === undefined ? `::error::${text}` : `::error file=${escapeWorkflowProperty(output)}::${text}`;
+}
+
+// The message of a lint issue, shared by the json and github formats.
+const referenceMessage = (ref: { name: string; hasFallback: boolean }): string =>
+  ref.hasFallback
+    ? `var(${ref.name}) is not declared; the fallback value is used instead.`
+    : `var(${ref.name}) is not declared.`;
+
+// Whether every file a target writes is already there, which tells a missing
+// output from a stale one.
+async function outputsExist(output: string): Promise<boolean> {
+  for (const path of outputPaths(output)) {
+    if (!(await exists(path))) return false;
+  }
+  return true;
+}
+
+// Each mode runs for one target, collects its results in `report` and resolves
+// to whether it passed.
+async function lintRefs({ options, tag }: Target, report: Report): Promise<boolean> {
   const { input, exclude, refsIgnore, refsSource } = options;
   // A `refsSource` glob may match the generated file, whose references are only as fresh as its last run.
   const outputs = outputPaths(options.output);
@@ -446,37 +536,76 @@ async function lintRefs({ options, tag }: Target): Promise<boolean> {
     .filter((ref) => !outputs.has(resolve(ref.file)));
   const format = (ref: FileReference) => `  ${relative(process.cwd(), ref.file).replace(/\\/g, '/')}:${ref.line}:${ref.column}  var(${ref.name}${ref.hasFallback ? ', …' : ''})`;
   const errors = refs.filter((ref) => !ref.hasFallback);
-  const warnings = refs.filter((ref) => ref.hasFallback);
-  if (warnings.length > 0) {
-    console.warn(`${tag}: ${warnings.length} reference(s) to undeclared variables with a fallback:`);
-    for (const ref of warnings) console.warn(format(ref));
+  if (report.format === 'text') {
+    const warnings = refs.filter((ref) => ref.hasFallback);
+    if (warnings.length > 0) {
+      console.warn(`${tag}: ${warnings.length} reference(s) to undeclared variables with a fallback:`);
+      for (const ref of warnings) console.warn(format(ref));
+    }
+    if (errors.length > 0) {
+      console.error(`${tag}: ${errors.length} reference(s) to undeclared variables:`);
+      for (const ref of errors) console.error(format(ref));
+      return false;
+    }
+    console.log(`${tag}: no references to undeclared variables.`);
+    return true;
   }
-  if (errors.length > 0) {
-    console.error(`${tag}: ${errors.length} reference(s) to undeclared variables:`);
-    for (const ref of errors) console.error(format(ref));
-    return false;
-  }
-  console.log(`${tag}: no references to undeclared variables.`);
-  return true;
+  const issues = refs.map((ref): LintIssue => ({
+    file: relative(process.cwd(), ref.file).replace(/\\/g, '/'),
+    line: ref.line,
+    column: ref.column,
+    severity: ref.hasFallback ? 'warning' : 'error',
+    name: ref.name,
+    message: referenceMessage(ref),
+  }));
+  report.issues.push(...issues);
+  if (report.format === 'github') for (const issue of issues) console.log(issueAnnotation(issue));
+  return errors.length === 0;
 }
 
-async function pruneCheck({ options, tag }: Target): Promise<boolean> {
+async function pruneCheck({ options, tag }: Target, report: Report): Promise<boolean> {
   const unused = await findUnusedVars({ ...options, input: options.input! });
-  if (unused.length > 0) {
-    console.error(`${tag}: ${unused.length} unused variable(s): ${unused.join(', ')}`);
-    return false;
+  const message = `${unused.length} unused variable(s): ${unused.join(', ')}`;
+  if (report.format === 'text') {
+    if (unused.length > 0) {
+      console.error(`${tag}: ${message}`);
+      return false;
+    }
+    console.log(`${tag}: no unused variables.`);
+    return true;
   }
-  console.log(`${tag}: no unused variables.`);
-  return true;
+  report.unused.push(...unused.map((name) => ({
+    key: computeKeyPath(name, options.prefix, options.naming, options.group).join('.'),
+    name,
+  })));
+  if (report.format === 'github' && unused.length > 0) console.log(targetAnnotation(options.output, message));
+  return unused.length === 0;
 }
 
-async function check({ options, tag }: Target): Promise<boolean> {
-  if (!(await checkGenerated({ ...options, input: options.input!, output: options.output! }))) {
-    console.error(`${tag}: "${options.output}" is out of date. Run without --check to regenerate.`);
-    return false;
+async function check({ options, tag }: Target, report: Report): Promise<boolean> {
+  const output = options.output!;
+  const current = await checkGenerated({ ...options, input: options.input!, output });
+  if (report.format === 'text') {
+    if (!current) {
+      console.error(`${tag}: "${output}" is out of date. Run without --check to regenerate.`);
+      return false;
+    }
+    console.log(`${tag}: "${output}" is up to date.`);
+    return true;
   }
-  console.log(`${tag}: "${options.output}" is up to date.`);
-  return true;
+  const status = current ? 'current' : (await outputsExist(output)) ? 'stale' : 'missing';
+  report.checks.push({ output, status });
+  if (report.format === 'github' && !current) {
+    console.log(targetAnnotation(output, `"${output}" is out of date. Run without --check to regenerate.`));
+  }
+  return current;
+}
+
+// The single object --format json prints: see docs/guide/cli.md.
+function jsonReport({ checks, issues, unused }: Report): JsonReport {
+  if (lintRefsMode) return { mode: 'lint-refs', ok: !issues.some((issue) => issue.severity === 'error'), issues };
+  if (pruneCheckMode) return { mode: 'prune-check', ok: unused.length === 0, unused };
+  return { mode: 'check', ok: checks.every((target) => target.status === 'current'), targets: checks };
 }
 
 async function run({ options }: Target): Promise<void> {
@@ -563,6 +692,7 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
+  const format = validateFormat();
   if (forceMode && !initMode) throw new CliError('css-typed-vars: --force only applies to --init.');
   if (initMode) {
     validateInit();
@@ -578,10 +708,12 @@ async function main(): Promise<void> {
   // failing check doesn't stop the remaining targets from being checked.
   const mode = lintRefsMode ? lintRefs : pruneCheckMode ? pruneCheck : checkMode ? check : null;
   if (mode) {
+    const report: Report = { format, checks: [], issues: [], unused: [] };
     let ok = true;
     for (const target of targets) {
-      if (!(await mode(target))) ok = false;
+      if (!(await mode(target, report))) ok = false;
     }
+    if (format === 'json') console.log(JSON.stringify(jsonReport(report)));
     if (!ok) process.exit(1);
     return;
   }

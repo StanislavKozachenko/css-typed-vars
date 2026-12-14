@@ -60,6 +60,7 @@ There is also a [plugin](#plugin) for Vite, webpack, Rollup and esbuild that nee
 - [Two approaches](#two-approaches)
 - [CLI](#cli)
   - [CLI flags](#cli-flags)
+  - [CI output formats](#ci-output-formats)
   - [Config file](#config-file)
 - [Plugin](#plugin)
   - [Vite](#vite)
@@ -171,6 +172,7 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.js  # .js/.mjs/.c
 npx css-typed-vars --input "src/**/*.css" --output tokens.json      # W3C design tokens (DTCG) JSON
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --selector ".dark" --selector "[data-theme='dark']"
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --check  # for CI: exits 1 if out of date
+npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --check --format github  # CI annotations
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --group  # nest keys by first name segment
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune --usage "src/**/*.{ts,tsx}"        # drop unused vars from the output
 npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check --usage "src/**/*.{ts,tsx}"  # for CI: exits 1 if any var is unused
@@ -199,8 +201,35 @@ npx css-typed-vars --input "src/**/*.css" --output src/cssVars.ts --prune-check 
 | `--usage-exclude` | Glob of source files to exclude from the usage scan (repeatable) |
 | `--watch` | Watch the `input` files (and, with `--prune`, the `--usage` files) and regenerate on change |
 | `--check` | Check whether the output is up to date without writing; exits 1 if it would differ. Useful in CI. Can't be combined with `--watch`. |
+| `--format` | Output of `--check`, `--prune-check` and `--lint-refs`: `text` (default), `github` (GitHub Actions annotations) or `json` (one machine-readable object) — see [CI output formats](#ci-output-formats). Only works with those three modes, and not with `--watch` |
 | `--version`, `-v` | Print the version number and exit |
 | `--help`, `-h` | Print all options and exit. An unknown option or a stray argument (such as an unquoted glob the shell expanded) is an error |
+
+### CI output formats
+
+`--check`, `--prune-check` and `--lint-refs` print human-readable output by default (`--format text`). `--format github` turns their findings into GitHub Actions annotations, and `--format json` prints a single JSON object on stdout — nothing else. Exit codes are the same in every format:
+
+```yaml
+# .github/workflows/ci.yml
+- run: npx css-typed-vars --check --format github
+- run: npx css-typed-vars --lint-refs --format github
+```
+
+Each lint issue becomes `::error file=<path>,line=<n>,col=<n>::<message>` (or `::warning` when the reference has a fallback); a stale output becomes `::error file=<output>::<message>`, and `--prune-check` without an output uses `::error::<message>`. `%`, `\r` and `\n` are escaped as `%25`, `%0D` and `%0A`; a path also escapes `:` and `,`, which would end the property value.
+
+```sh
+npx css-typed-vars --prune-check --usage "src/**/*.{ts,tsx}" --format json | jq -r '.unused[].name'
+```
+
+```json
+{ "mode": "prune-check", "ok": false, "unused": [{ "key": "oldRadius", "name": "--old-radius" }] }
+```
+
+- `--check`: `{ "mode": "check", "ok": boolean, "targets": [{ "output": string, "status": "current" | "missing" | "stale" }] }` — one entry per target (all of them with an array config). `missing` means the output, or its `.d.ts` sidecar, doesn't exist; `stale` means its content differs.
+- `--lint-refs`: `{ "mode": "lint-refs", "ok": boolean, "issues": [{ "file": string, "line": number, "column": number, "severity": "error" | "warning", "name": string, "message": string }] }` — `file` is relative to the working directory with `/` separators; `ok` is false only for an `error` issue.
+- `--prune-check`: `{ "mode": "prune-check", "ok": boolean, "unused": [{ "key": string, "name": string }] }` — `name` is the CSS custom property (`--old-radius`), `key` the generated object key (`oldRadius`, or `old.radius` with `--group`).
+
+`--format` is only valid with those three modes, and not with `--watch`.
 
 ### Pruning unused variables
 
