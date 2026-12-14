@@ -1216,6 +1216,50 @@ describe('large input', () => {
     expect(elapsed).toBeLessThan(5000);
   }, 60_000);
 
+  // A regression guard, not a benchmark: trying every `@media`, nested or
+  // theme range for every declaration takes ~30 s on this input, a binary
+  // search over them ~0.5 s.
+  it('reads thousands of conditional, nested and theme blocks in linear time', () => {
+    const count = 20000;
+    const each = (line: (i: number) => string): string => Array.from({ length: count }, (_, i) => line(i)).join('\n');
+    const css = [
+      `:root {\n${each((i) => `  --a${i}: ${i};\n  &:hover { --n${i}: ${i}; }`)}\n}`,
+      each((i) => `@media (min-width: ${i}px) { :root { --m${i}: ${i}; } }`),
+      each((i) => `.dark { --a${i}: 0; }`),
+    ].join('\n');
+    const start = performance.now();
+    const parsed = parseThemedDeclarations(css, undefined, { dark: '.dark' }, 'css');
+    const elapsed = performance.now() - start;
+
+    expect(parsed.declarations.size).toBe(count * 3);
+    expect(parsed.declarations.get('--a19999')).toBe('19999');
+    expect(parsed.conditional.size).toBe(count * 2);
+    expect(parsed.conditional.has('--n19999')).toBe(true);
+    expect(parsed.conditional.has('--m0')).toBe(true);
+    expect(parsed.conditional.has('--a0')).toBe(false);
+    expect(parsed.themes.get('dark')!.size).toBe(count);
+    expect(elapsed).toBeLessThan(3000);
+  }, 120_000);
+
+  it('tells a conditional declaration from the plain ones around nested and adjacent rules', () => {
+    const css = `
+      :root { --before: 1; }
+      @media (min-width: 1px) {
+        @supports (color: red) { :root { --inner: 1; } }
+        :root { --outer: 1; }
+      }
+      :root { --between: 1; }
+      @container (min-width: 1px) { :root { --contained: 1; } }
+      @layer base { :root { --layered: 1; } }
+      :root { --after: 1; & > * { --nested: 1; } --own: 1; }
+    `;
+    const parsed = parseThemedDeclarations(css, undefined, {}, 'css');
+    expect([...parsed.conditional].sort()).toEqual(['--contained', '--inner', '--nested', '--outer']);
+    expect([...parsed.declarations.keys()].sort()).toEqual([
+      '--after', '--before', '--between', '--contained', '--inner', '--layered', '--nested', '--outer', '--own',
+    ]);
+  });
+
   it('maps a position after many comments and strings back to its line and column', () => {
     const css = '/* a */ .a { color: var(--x); }\n// line comment\n.b { content: "/* not */"; /* c */ color: var(--y, red); }\r\n\r\n.c{color:var(--z)}';
     expect(parseVarReferences(css).map((ref) => [ref.name, ref.line, ref.column])).toEqual([['--x', 1, 21], ['--y', 3, 43], ['--z', 5, 10]]);
