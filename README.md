@@ -244,7 +244,7 @@ When in doubt, use `--prune-check` in CI to review what it would remove before t
 
 CLI flags override values from the config file.
 
-More in the docs: [Recipes](https://stanislavkozachenko.github.io/css-typed-vars/guide/recipes) (Next.js, Tailwind v4, CSS Modules, a monorepo, CI) and [Troubleshooting](https://stanislavkozachenko.github.io/css-typed-vars/guide/troubleshooting).
+More in the docs: [Recipes](https://stanislavkozachenko.github.io/css-typed-vars/guide/recipes) (Next.js, Tailwind v4, shadcn/ui, CSS Modules, a monorepo, CI), [How it compares](https://stanislavkozachenko.github.io/css-typed-vars/guide/comparison), [Migrating](https://stanislavkozachenko.github.io/css-typed-vars/guide/migrating) and [Troubleshooting](https://stanislavkozachenko.github.io/css-typed-vars/guide/troubleshooting).
 
 ### Linting var() references
 
