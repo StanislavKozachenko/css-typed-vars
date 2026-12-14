@@ -32,6 +32,7 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 ## The plugin's types aren't found
 
 - The plugin writes `node_modules/css-typed-vars/dist/generated.d.ts` on every build or dev-server start. Restart the editor's TypeScript server after the first one.
+- Where that file cannot be written (Yarn PnP, a read-only or immutable store), the same types land in `.css-typed-vars/vars.d.ts` as an ambient module, with a warning: add `.css-typed-vars/*.d.ts` to `include` in `tsconfig.json`.
 - A CommonJS project gets `generated.d.cts`; both exist after a build.
 - `dts: false` turns the writing off, and `dts: '<path>'` moves it — point `tsconfig` at the same path.
 - `getCssVar`/`setCssVar` need the `DOM` lib in `tsconfig`; `withFallback` and `varName` don't.

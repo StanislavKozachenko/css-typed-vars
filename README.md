@@ -357,7 +357,7 @@ export default [
 
 No file is generated — CSS variables are served as a virtual module directly by your bundler. Import from `css-typed-vars/vars` in your source code.
 
-TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` (and `generated.d.cts`, for a CommonJS project) automatically on each build or dev server start.
+TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` (and `generated.d.cts`, for a CommonJS project) automatically on each build or dev server start. Where that location is not writable (Yarn PnP, a read-only or immutable store), the plugin writes the same types as an ambient module to `.css-typed-vars/vars.d.ts` instead and says so: add `.css-typed-vars/*.d.ts` to `include` in `tsconfig.json`.
 
 In watch builds (`vite build --watch`, `rollup --watch`, `webpack --watch`, esbuild's `context.watch()`), editing a scanned CSS file triggers a rebuild.
 
@@ -454,7 +454,7 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the CLI
 | `prune` | `boolean` | `false` | Drop vars with no detected `cssVars.<key>` (or `cssVars.<group>.<key>` with `group`) usage. Requires `usage` |
 | `usage` | `string \| string[]` | — | Glob(s) of source files to scan for `cssVars` usage, for `prune` |
 | `usageExclude` | `string \| string[]` | — | Glob(s) of source files to exclude from the usage scan |
-| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations. `false` to skip |
+| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations. `false` to skip. The default falls back to `.css-typed-vars/vars.d.ts` where the package's own directory is not writable |
 | `tokens` | `string` | — | Also write a [design tokens (DTCG)](#design-tokens-dtcg) JSON file to this path |
 
 ---
