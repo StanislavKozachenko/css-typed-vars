@@ -74,6 +74,7 @@ There is also a [plugin](#plugin) for Vite, webpack, Rollup and esbuild that nee
 - [Programmatic API](#programmatic-api)
 - [Supported formats](#supported-formats)
 - [@property syntax typing](#property-syntax-typing)
+- [ESLint plugin](#eslint-plugin)
 - [Contributing](#contributing)
 
 ---
@@ -715,6 +716,29 @@ export type ThemeModeSyntax = 'light' | 'dark' | 'system';
 Every `syntax` shows up as a `@syntax` JSDoc tag (in the same comment block as `@default`, so editor hover shows both). When it's a pipe-separated list of custom idents (an enum, like above) — as opposed to a generic data type like `<color>` or `<length>` — it also gets its own exported union type, named `<PascalCaseVarName>Syntax`. Useful when setting the property from JS: `el.style.setProperty('--theme-mode', mode satisfies ThemeModeSyntax)`.
 
 Note this doesn't change the type of `cssVars.themeMode` itself — that's always the literal string `'var(--theme-mode)'`, regardless of `@property`, since that's what you actually get at runtime. The union type is a separate, additional export for validating what you *assign* to the variable.
+
+## ESLint plugin
+
+`css-typed-vars/eslint` catches raw `var(--x)` strings and Tailwind `bg-(--x)` shorthands that reference variables not declared in your stylesheets — the generated `cssVars` object is type-checked, but raw strings are not:
+
+```js
+// eslint.config.js
+import cssTypedVars from 'css-typed-vars/eslint';
+
+export default [
+  {
+    plugins: { 'css-typed-vars': cssTypedVars },
+    rules: {
+      'css-typed-vars/no-undefined-var': [
+        'error',
+        { input: 'src/styles/**/*.{css,scss,less}' },
+      ],
+    },
+  },
+];
+```
+
+`input` takes glob(s) of CSS/SCSS/Less files, resolved from ESLint's working directory. Variables declared in any block or via `@property` count as defined; references in comments are ignored. Use `ignore` for runtime-set names (`['--tw-*']`, exact names). See the [ESLint plugin guide](https://stanislavkozachenko.github.io/css-typed-vars/guide/eslint).
 
 ## Contributing
 

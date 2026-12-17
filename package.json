@@ -67,6 +67,16 @@
         "default": "./dist/vars.cjs"
       }
     },
+    "./eslint": {
+      "import": {
+        "types": "./dist/eslint.d.ts",
+        "default": "./dist/eslint.js"
+      },
+      "require": {
+        "types": "./dist/eslint.d.cts",
+        "default": "./dist/eslint.cjs"
+      }
+    },
     "./schema.json": "./schema.json",
     "./package.json": "./package.json"
   },
@@ -86,6 +96,9 @@
       ],
       "vars": [
         "./dist/generated.d.ts"
+      ],
+      "eslint": [
+        "./dist/eslint.d.ts"
       ]
     }
   },
@@ -154,6 +167,7 @@
   "devDependencies": {
     "@types/node": "^25.5.2",
     "@types/picomatch": "^4.0.3",
+    "eslint": "^9.39.5",
     "tsup": "^8.0.0",
     "typescript": "^5.4.0",
     "vitepress": "^1.6.4",

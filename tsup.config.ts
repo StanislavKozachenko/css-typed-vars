@@ -9,6 +9,7 @@ export default defineConfig({
     rollup: 'src/rollup.ts',
     webpack: 'src/webpack.ts',
     esbuild: 'src/esbuild.ts',
+    eslint: 'src/eslint.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,
