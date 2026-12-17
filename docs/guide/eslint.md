@@ -1,0 +1,44 @@
+---
+description: "ESLint plugin: catch var(--x) and Tailwind (--x) references to CSS variables that are not declared in your stylesheets."
+---
+
+# ESLint plugin
+
+The generated `cssVars` object is type-checked, but raw `var(--x)` strings in your source are not. The `css-typed-vars/eslint` plugin checks those strings (and Tailwind's `bg-(--x)` shorthand) against the custom properties declared in your CSS, SCSS and Less files.
+
+## Setup
+
+```js
+// eslint.config.js
+import cssTypedVars from 'css-typed-vars/eslint';
+
+export default [
+  {
+    plugins: { 'css-typed-vars': cssTypedVars },
+    rules: {
+      'css-typed-vars/no-undefined-var': [
+        'error',
+        { input: 'src/styles/**/*.{css,scss,less}' },
+      ],
+    },
+  },
+];
+```
+
+`input` is resolved relative to ESLint's working directory. It may be a single glob or an array of globs; an absolute path to a single CSS file also works.
+
+## What is checked
+
+- `var(--color-primary)` and `var(--color-primary, red)` inside strings, template literals and JSX in JS/TS/JSX files.
+- Tailwind arbitrary values that reference a variable: `bg-(--surface-bg)`, `text-(--color-primary)`, `rounded-(--radius-sm)`.
+- Variables count as declared if any file matched by `input` declares them in any block (not only `:root`), or registers them with `@property`.
+- References in comments are ignored.
+
+## Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `input` | `string \| string[]` | — | Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined |
+| `ignore` | `string[]` | `[]` | Exact names or `--prefix-*` patterns to ignore, e.g. `['--tw-*']` |
+
+The rule reloads declarations when the matched CSS files change (mtime/size), so it stays current in editor and watch runs. Declarations set at runtime with `style.setProperty()` are not known to the rule; add those names to `ignore`.

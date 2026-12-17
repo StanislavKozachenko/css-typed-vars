@@ -77,6 +77,7 @@ export default defineConfig({
         text: 'Plugin',
         items: [
           { text: 'Vite, webpack, Rollup, esbuild', link: '/guide/plugin' },
+          { text: 'ESLint plugin', link: '/guide/eslint' },
         ],
       },
       {
