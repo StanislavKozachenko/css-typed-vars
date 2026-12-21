@@ -738,7 +738,7 @@ export default [
 ];
 ```
 
-`input` takes glob(s) of CSS/SCSS/Less files, resolved from ESLint's working directory. Variables declared in any block or via `@property` count as defined; references in comments are ignored. Use `ignore` for runtime-set names (`['--tw-*']`, exact names). See the [ESLint plugin guide](https://stanislavkozachenko.github.io/css-typed-vars/guide/eslint).
+`input` takes glob(s) of CSS/SCSS/Less files, resolved from ESLint's working directory. Variables declared in any block or via `@property` count as defined, and so does one the linted file sets itself (`style={{ '--gap': '4px' }}`, `setProperty('--gap', …)`); references in comments are ignored. Use `ignore` for runtime-set names (`['--tw-*']`, exact names). See the [ESLint plugin guide](https://stanislavkozachenko.github.io/css-typed-vars/guide/eslint).
 
 ## Contributing
 

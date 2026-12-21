@@ -110,6 +110,18 @@ describe('eslint no-undefined-var', () => {
     expect(verify()).toEqual([]);
   });
 
+  it('accepts a variable the file sets itself', () => {
+    const messages = lint(`
+      const a = <div style={{ '--gap': '4px' }} className="gap-(--gap)" />;
+      const b = { "--inset": 0, padding: 'var(--inset)' };
+      el.style.setProperty('--offset', '1px');
+      const c = 'translate(var(--offset))';
+      const d = \`<p style="--tone: red; color: var(--tone)">\`;
+      const e = 'var(--set-elsewhere)';
+    `);
+    expect(messages.map((m) => m.message)).toEqual(["CSS variable '--set-elsewhere' is not declared in the configured CSS files."]);
+  });
+
   it('reads an absolute glob, wherever ESLint runs from', async () => {
     const styles = join(dir, 'absolute', 'styles', 'nested');
     await mkdir(styles, { recursive: true });

@@ -3,7 +3,7 @@ import { extname, isAbsolute } from 'node:path';
 import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
-import { parseDeclaredNames, parseSourceVarReferences, type CssSyntax } from './parser.js';
+import { parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences, type CssSyntax } from './parser.js';
 
 export interface NoUndefinedVarOptions {
   /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. */
@@ -119,8 +119,13 @@ export const noUndefinedVarRule: Rule.RuleModule = {
         const text = sourceCode.getText();
         const comments = sourceCode.getAllComments();
 
+        // What the file sets itself — an object key (`'--gap': 4`), a `style`
+        // attribute, `setProperty('--gap', ...)` — is declared for its own
+        // references, as `--lint-refs --refs-source` reads it.
+        const own = parseSourceDeclaredNames(text);
+
         for (const ref of parseSourceVarReferences(text)) {
-          if (declared.has(ref.name) || matchesIgnore(ref.name, ignore)) continue;
+          if (declared.has(ref.name) || own.has(ref.name) || matchesIgnore(ref.name, ignore)) continue;
 
           const loc = { line: ref.line, column: ref.column - 1 };
           const index = sourceCode.getIndexFromLoc(loc);
