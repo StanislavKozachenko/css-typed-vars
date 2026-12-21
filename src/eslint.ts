@@ -11,7 +11,14 @@ export interface NoUndefinedVarOptions {
   ignore?: string[];
 }
 
-const cache = new Map<string, { signature: string; names: Set<string> }>();
+// The rule is created once per linted file. Walking the globs again for each
+// one costs more than linting it (a `src/**/*.css` walk over a thousand
+// directories takes ~15 ms), so a glob's matches are reused for a moment: long
+// enough to cover a run, short enough for an editor to see a new stylesheet.
+// The matched files themselves are still checked every time (see the signature).
+const GLOB_TTL_MS = 1000;
+
+const cache = new Map<string, { files: string[]; globbedAt: number; signature: string; names: Set<string> }>();
 
 function syntaxFor(file: string): CssSyntax {
   const ext = extname(file).toLowerCase();
@@ -33,7 +40,12 @@ function resolveCssFiles(pattern: string, cwd: string): string[] {
 
 function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
   const patterns = Array.isArray(input) ? input : [input];
-  const files = [...new Set(patterns.flatMap((pattern) => resolveCssFiles(pattern, cwd)))].sort();
+  const key = `${cwd}|${patterns.join('\0')}`;
+  const cached = cache.get(key);
+  const now = Date.now();
+  const fresh = cached !== undefined && now - cached.globbedAt >= 0 && now - cached.globbedAt < GLOB_TTL_MS;
+  const files = fresh ? cached.files : [...new Set(patterns.flatMap((pattern) => resolveCssFiles(pattern, cwd)))].sort();
+  const globbedAt = fresh ? cached.globbedAt : now;
   const signature = files
     .map((file) => {
       try {
@@ -44,9 +56,11 @@ function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
       }
     })
     .join('|');
-  const key = `${cwd}|${patterns.join('\0')}`;
-  const cached = cache.get(key);
-  if (cached?.signature === signature) return cached.names;
+  if (cached?.signature === signature) {
+    cached.files = files;
+    cached.globbedAt = globbedAt;
+    return cached.names;
+  }
 
   const names = new Set<string>();
   for (const file of files) {
@@ -57,7 +71,7 @@ function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
       // Unreadable files are skipped; the glob result may change on the next run.
     }
   }
-  cache.set(key, { signature, names });
+  cache.set(key, { files, globbedAt, signature, names });
   return names;
 }
 

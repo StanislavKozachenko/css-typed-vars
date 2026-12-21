@@ -41,4 +41,4 @@ export default [
 | `input` | `string \| string[]` | — | Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined |
 | `ignore` | `string[]` | `[]` | Exact names or `--prefix-*` patterns to ignore, e.g. `['--tw-*']` |
 
-The rule reloads declarations when the matched CSS files change (mtime/size), so it stays current in editor and watch runs. Declarations set at runtime with `style.setProperty()` are not known to the rule; add those names to `ignore`.
+The rule reloads declarations when the matched CSS files change (mtime/size), so it stays current in editor and watch runs. A stylesheet added to a glob is picked up within a second: the globs are walked once for the files of a run, not once per linted file. Declarations set at runtime with `style.setProperty()` are not known to the rule; add those names to `ignore`.
