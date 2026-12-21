@@ -25,6 +25,12 @@ export default [
 ];
 ```
 
+In a CommonJS config (`eslint.config.cjs`, or `eslint.config.js` in a package without `"type": "module"`), `require` gives the same plugin:
+
+```js
+const cssTypedVars = require('css-typed-vars/eslint');
+```
+
 `input` is resolved relative to ESLint's working directory. It may be a single glob or an array of globs; an absolute path to a single CSS file also works.
 
 ## What is checked
