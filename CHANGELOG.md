@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.20.0] - 2026-12-21
+
+### Added
+
+- count a variable the linted file sets itself as declared
+- add no-undefined-var rule for var() and Tailwind shorthands
+- write the types outside node_modules when it is read-only (#336)
+- add github and json report formats (#332)
+
+### Fixed
+
+- read an absolute glob in the rule's input
+- warn once, with the reason, when the types can't go into node_modules
+- make require('css-typed-vars/eslint') the plugin itself
+
+### Changed
+
+- keep a JSX style object out of inline code in the ESLint guide
+- say the ESLint rule counts what the linted file sets
+- say the ESLint rule's input may be an absolute glob
+- show the ESLint plugin in a CommonJS config
+- say when the ESLint rule sees a new stylesheet
+- walk the input globs once for a run, not once per linted file
+- compare with named tools, add a migration guide and a shadcn/ui recipe (#338)
+
+---
+
+
 ## [0.19.0] - 2026-12-14
 
 ### Added
