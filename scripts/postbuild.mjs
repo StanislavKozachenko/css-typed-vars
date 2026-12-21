@@ -24,3 +24,19 @@ for (const entry of ['vite', 'rollup', 'webpack', 'esbuild']) {
   const plugin = require(`../${file}`);
   if (typeof plugin !== 'function' || plugin.default !== plugin) throw new Error(`${file} doesn't export the plugin`);
 }
+
+// The same for the ESLint plugin: `require('css-typed-vars/eslint')` in a CommonJS
+// `eslint.config.js` is the plugin, with its rules, and keeps the named export.
+{
+  const file = 'dist/eslint.cjs';
+  const check = () => {
+    delete require.cache[require.resolve(`../${file}`)];
+    const plugin = require(`../${file}`);
+    return typeof plugin.rules?.['no-undefined-var']?.create === 'function'
+      && plugin.default === plugin
+      && plugin.noUndefinedVarRule === plugin.rules['no-undefined-var'];
+  };
+  if (check()) throw new Error(`${file} already exports the plugin: this step is no longer needed`);
+  appendFileSync(file, '\nmodule.exports = Object.assign(module.exports.default, { ...module.exports }, { __esModule: true });\n');
+  if (!check()) throw new Error(`${file} doesn't export the plugin`);
+}
