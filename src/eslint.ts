@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { extname, isAbsolute } from 'node:path';
 import type { ESLint, Rule } from 'eslint';
+import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import { parseDeclaredNames, parseSourceVarReferences, type CssSyntax } from './parser.js';
 
@@ -32,10 +33,14 @@ function resolveCssFiles(pattern: string, cwd: string): string[] {
     return globSync(pattern, { cwd, absolute: true, onlyFiles: true });
   }
   try {
-    return statSync(pattern).isFile() ? [pattern] : [];
+    if (statSync(pattern).isFile()) return [pattern];
   } catch {
-    return [];
+    // Not a file: an absolute glob, as `path.join(import.meta.dirname, 'src/**/*.css')` makes one.
   }
+  // Walked from the glob's static base, like the CLI's scan: matched from the
+  // working directory, an absolute glob finds nothing outside it.
+  const { base, glob, isGlob } = picomatch.scan(pattern.replace(/\\/g, '/'));
+  return isGlob ? globSync(glob, { cwd: base, absolute: true, onlyFiles: true }) : [];
 }
 
 function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
