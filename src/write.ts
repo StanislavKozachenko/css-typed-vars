@@ -2,7 +2,15 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 // Thrown when the output path can't be used: the message says why, on one line.
-export class OutputError extends Error {}
+export class OutputError extends Error {
+  /** The system error code behind it (`EACCES`, `EROFS`), when there is one. */
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 const REASONS: Record<string, string> = {
   EACCES: 'permission denied',
@@ -33,7 +41,7 @@ export async function writeOutput(path: string, content: string): Promise<boolea
     const { code, message } = err as NodeJS.ErrnoException;
     // Asked rather than read from the code, which differs between platforms for a directory.
     const isDirectory = await stat(path).then((stats) => stats.isDirectory(), () => false);
-    throw new OutputError(`css-typed-vars: cannot write "${path}": ${isDirectory ? 'it is a directory' : REASONS[code ?? ''] ?? message}.`);
+    throw new OutputError(`css-typed-vars: cannot write "${path}": ${isDirectory ? 'it is a directory' : REASONS[code ?? ''] ?? message}.`, code);
   }
   return true;
 }

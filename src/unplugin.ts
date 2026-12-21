@@ -98,11 +98,14 @@ export function ambientDeclaration(declaration: string): string {
 
 // Writes the files of a scan. A declaration file the package owns by default falls
 // back to `.css-typed-vars/` when its own location in `node_modules` is not writable;
-// any other path is the user's choice and its error is theirs to see.
+// any other path is the user's choice and its error is theirs to see. The fallback
+// is said once per `fallback` object — the plugin keeps one — not on every rescan
+// of a dev server or rebuild of a watch, which all fail the same way.
 export async function writeOutputs(
   files: Array<[path: string, content: string]>,
-  { fallbackPaths, cwd }: { fallbackPaths: string[]; cwd: string },
+  fallback: { fallbackPaths: string[]; cwd: string; warned?: boolean },
 ): Promise<void> {
+  const { fallbackPaths, cwd } = fallback;
   let fellBack = false;
   for (const [path, content] of files) {
     try {
@@ -114,6 +117,8 @@ export async function writeOutputs(
       const dir = join(cwd, FALLBACK_DIR);
       await mkdir(dir, { recursive: true });
       for (const name of ['vars.d.ts', 'vars.d.cts']) await writeOutput(join(dir, name), ambientDeclaration(content));
+      if (fallback.warned) continue;
+      fallback.warned = true;
       const code = (error as NodeJS.ErrnoException).code ?? 'a write error';
       console.warn(
         `css-typed-vars: could not write the types of css-typed-vars/vars into node_modules (${code}). Wrote ${FALLBACK_DIR}/vars.d.ts instead: add "${FALLBACK_DIR}/*.d.ts" to "include" in tsconfig.json.`,
@@ -133,7 +138,7 @@ export default createUnplugin((options: Options, meta) => {
 
   // The default declaration paths, whose failure to be written has a fallback (see
   // writeOutputs). An explicit `dts` path has none: the user chose it.
-  const fallback = { fallbackPaths: options.dts === undefined ? getDtsPaths(options) : [], cwd: process.cwd() };
+  const fallback: Parameters<typeof writeOutputs>[1] = { fallbackPaths: options.dts === undefined ? getDtsPaths(options) : [], cwd: process.cwd() };
 
   // When `prune` is set, drops names with no detected `cssVars.<key>` usage
   // (warning about it). A no-op otherwise.

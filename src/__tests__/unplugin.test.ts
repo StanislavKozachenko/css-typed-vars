@@ -282,6 +282,22 @@ describe('declaration fallback outside node_modules', () => {
     warn.mockRestore();
   });
 
+  it('names the reason and says it once, while the ambient module keeps following the styles', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const blocked = join(dir, 'blocked-again', 'generated.d.ts');
+    await mkdir(blocked, { recursive: true });
+    const cwd = join(dir, 'project-again');
+    // One object for the plugin's lifetime: every rescan and rebuild passes it.
+    const fallback = { fallbackPaths: [blocked], cwd };
+    await writeOutputs([[blocked, declaration]], fallback);
+    await writeOutputs([[blocked, declaration.replace(/colorPrimary/g, 'colorAccent')]], fallback);
+    expect(await readFile(join(cwd, '.css-typed-vars', 'vars.d.ts'), 'utf8')).toContain('colorAccent');
+    expect(warn).toHaveBeenCalledOnce();
+    // The system's error code, which differs between platforms for a directory.
+    expect(warn.mock.calls[0][0]).toMatch(/into node_modules \(E[A-Z]+\)/);
+    warn.mockRestore();
+  });
+
   it('leaves the error of an explicit dts path to the user', async () => {
     const blocked = join(dir, 'explicit', 'vars.d.ts');
     await mkdir(blocked, { recursive: true });
