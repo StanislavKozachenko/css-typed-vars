@@ -38,6 +38,7 @@ const cssTypedVars = require('css-typed-vars/eslint');
 - `var(--color-primary)` and `var(--color-primary, red)` inside strings, template literals and JSX in JS/TS/JSX files.
 - Tailwind arbitrary values that reference a variable: `bg-(--surface-bg)`, `text-(--color-primary)`, `rounded-(--radius-sm)`.
 - Variables count as declared if any file matched by `input` declares them in any block (not only `:root`), or registers them with `@property`.
+- A variable the file sets itself (`style={{ '--gap': '4px' }}`, `el.style.setProperty('--gap', …)`) counts as declared in that file.
 - References in comments are ignored.
 
 ## Options
@@ -47,4 +48,4 @@ const cssTypedVars = require('css-typed-vars/eslint');
 | `input` | `string \| string[]` | — | Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined |
 | `ignore` | `string[]` | `[]` | Exact names or `--prefix-*` patterns to ignore, e.g. `['--tw-*']` |
 
-The rule reloads declarations when the matched CSS files change (mtime/size), so it stays current in editor and watch runs. A stylesheet added to a glob is picked up within a second: the globs are walked once for the files of a run, not once per linted file. Declarations set at runtime with `style.setProperty()` are not known to the rule; add those names to `ignore`.
+The rule reloads declarations when the matched CSS files change (mtime/size), so it stays current in editor and watch runs. A stylesheet added to a glob is picked up within a second: the globs are walked once for the files of a run, not once per linted file. A variable the linted file sets itself — as an object key (`{ '--gap': 4 }`), in a `style` attribute, or with `setProperty('--gap', …)` — counts as declared for that file's references. One that another source file sets at runtime is not known to the rule; add those names to `ignore`.
