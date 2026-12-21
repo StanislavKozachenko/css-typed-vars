@@ -38,7 +38,7 @@ const cssTypedVars = require('css-typed-vars/eslint');
 - `var(--color-primary)` and `var(--color-primary, red)` inside strings, template literals and JSX in JS/TS/JSX files.
 - Tailwind arbitrary values that reference a variable: `bg-(--surface-bg)`, `text-(--color-primary)`, `rounded-(--radius-sm)`.
 - Variables count as declared if any file matched by `input` declares them in any block (not only `:root`), or registers them with `@property`.
-- A variable the file sets itself (`style={{ '--gap': '4px' }}`, `el.style.setProperty('--gap', …)`) counts as declared in that file.
+- A variable the file sets itself (a `style` object's `'--gap': '4px'` key, `el.style.setProperty('--gap', …)`) counts as declared in that file.
 - References in comments are ignored.
 
 ## Options
