@@ -110,6 +110,17 @@ describe('eslint no-undefined-var', () => {
     expect(verify()).toEqual([]);
   });
 
+  it('reads an absolute glob, wherever ESLint runs from', async () => {
+    const styles = join(dir, 'absolute', 'styles', 'nested');
+    await mkdir(styles, { recursive: true });
+    await writeFile(join(styles, 'tokens.css'), ':root { --from-absolute-glob: 1px; }');
+    const messages = lint(
+      `const a = 'var(--from-absolute-glob)'; const b = 'var(--missing)';`,
+      { input: join(dir, 'absolute', '**', '*.css') },
+    );
+    expect(messages.map((m) => m.message)).toEqual(["CSS variable '--missing' is not declared in the configured CSS files."]);
+  });
+
   describe('with a glob', () => {
     let project: string;
     let count = 0;
