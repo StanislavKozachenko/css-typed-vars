@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # On a pull request: the merge commit and the base it is compared with.
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -19,6 +22,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The Docs workflow builds the site only after a merge, so a page that
+      # doesn't build would first fail on main. Part of this job because it is
+      # the required check; skipped when the pull request can't affect the site.
+      - name: Check whether the docs are affected
+        id: docs
+        if: github.event_name == 'pull_request'
+        run: |
+          FILES=$(git diff --name-only HEAD^1 HEAD)
+          if echo "$FILES" | grep -qE '^(docs/|package(-lock)?\.json$|\.github/workflows/(ci|docs)\.yml$)'; then
+            echo "affected=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build docs
+        if: steps.docs.outputs.affected == 'true'
+        run: npm run docs:build
 
   # Every supported Node.js version, on Linux and Windows (path handling and
   # file watching differ). Separate from "Test & Build", the required check.
