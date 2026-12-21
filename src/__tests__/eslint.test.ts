@@ -1,9 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Linter } from 'eslint';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { globSync } from 'tinyglobby';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import plugin from '../eslint.js';
+
+vi.mock('tinyglobby', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('tinyglobby')>();
+  return { ...actual, globSync: vi.fn(actual.globSync) };
+});
 
 let dir: string;
 let css: string;
@@ -102,5 +108,66 @@ describe('eslint no-undefined-var', () => {
     expect(verify()).toHaveLength(1);
     await writeFile(dynamicCss, ':root { --first: 1px; --second: 2px; }');
     expect(verify()).toEqual([]);
+  });
+
+  describe('with a glob', () => {
+    let project: string;
+    let count = 0;
+
+    // A project of its own per test: the declarations are cached per working
+    // directory and glob.
+    const setup = async (): Promise<(code: string) => Linter.LintMessage[]> => {
+      project = join(dir, `project-${++count}`);
+      await mkdir(join(project, 'styles'), { recursive: true });
+      await writeFile(join(project, 'styles', 'tokens.css'), ':root { --first: 1px; }');
+      const linter = new Linter({ cwd: project });
+      return (code) =>
+        linter.verify(
+          code,
+          [
+            {
+              languageOptions: { ecmaVersion: 2022 },
+              plugins: { 'css-typed-vars': plugin },
+              rules: { 'css-typed-vars/no-undefined-var': ['error', { input: 'styles/**/*.css' }] },
+            },
+          ],
+          'app.js',
+        );
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('walks the glob once for the files of a run, not once per file', async () => {
+      const verify = await setup();
+      vi.mocked(globSync).mockClear();
+      for (let i = 0; i < 50; i++) expect(verify(`const x = 'var(--first)';`)).toEqual([]);
+      expect(verify(`const x = 'var(--second)';`)).toHaveLength(1);
+      expect(globSync).toHaveBeenCalledOnce();
+    });
+
+    it('sees a change to a matched stylesheet right away', async () => {
+      const verify = await setup();
+      expect(verify(`const x = 'var(--second)';`)).toHaveLength(1);
+      await writeFile(join(project, 'styles', 'tokens.css'), ':root { --first: 1px; --second: 2px; }');
+      expect(verify(`const x = 'var(--second)';`)).toEqual([]);
+    });
+
+    it('stops counting the variables of a stylesheet that is removed', async () => {
+      const verify = await setup();
+      expect(verify(`const x = 'var(--first)';`)).toEqual([]);
+      await rm(join(project, 'styles', 'tokens.css'));
+      expect(verify(`const x = 'var(--first)';`)).toHaveLength(1);
+    });
+
+    it('picks up a new stylesheet a moment later', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const verify = await setup();
+      expect(verify(`const x = 'var(--added)';`)).toHaveLength(1);
+      await writeFile(join(project, 'styles', 'added.css'), ':root { --added: 1px; }');
+      vi.setSystemTime(Date.now() + 1500);
+      expect(verify(`const x = 'var(--added)';`)).toEqual([]);
+    });
   });
 });
