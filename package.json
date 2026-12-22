@@ -164,6 +164,14 @@
     "tinyglobby": "^0.2.17",
     "unplugin": "^3.0.0"
   },
+  "peerDependencies": {
+    "eslint": "^8.40.0 || ^9.0.0 || ^10.0.0"
+  },
+  "peerDependenciesMeta": {
+    "eslint": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/node": "^25.5.2",
     "@types/picomatch": "^4.0.3",
