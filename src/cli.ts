@@ -558,7 +558,8 @@ async function lintRefs({ options, tag }: Target, report: Report): Promise<boole
     name: ref.name,
     message: referenceMessage(ref),
   }));
-  report.issues.push(...issues);
+  // One at a time: `push(...issues)` overflows the stack at some 100k of them.
+  for (const issue of issues) report.issues.push(issue);
   if (report.format === 'github') for (const issue of issues) console.log(issueAnnotation(issue));
   return errors.length === 0;
 }
@@ -574,10 +575,9 @@ async function pruneCheck({ options, tag }: Target, report: Report): Promise<boo
     console.log(`${tag}: no unused variables.`);
     return true;
   }
-  report.unused.push(...unused.map((name) => ({
-    key: computeKeyPath(name, options.prefix, options.naming, options.group).join('.'),
-    name,
-  })));
+  for (const name of unused) {
+    report.unused.push({ key: computeKeyPath(name, options.prefix, options.naming, options.group).join('.'), name });
+  }
   if (report.format === 'github' && unused.length > 0) console.log(targetAnnotation(options.output, message));
   return unused.length === 0;
 }
@@ -714,7 +714,8 @@ async function main(): Promise<void> {
       if (!(await mode(target, report))) ok = false;
     }
     if (format === 'json') console.log(JSON.stringify(jsonReport(report)));
-    if (!ok) process.exit(1);
+    // Not process.exit(): it drops the output a pipe hasn't taken yet.
+    if (!ok) process.exitCode = 1;
     return;
   }
 

@@ -332,14 +332,16 @@ function renderGroupedBlock(
   lineFor: (key: string, name: string) => string,
 ): string[] {
   const { groups, ungrouped } = buildGroupedEntries(varNames, options);
-  const lines: string[] = [];
-  for (const group of groups) {
-    lines.push(`${indent}${group.key}: {`);
-    lines.push(...renderEntryLines(group.entries, indent + '  ', lineFor));
-    lines.push(`${indent}}${closeSuffix}`);
-  }
-  lines.push(...renderEntryLines(ungrouped, indent, lineFor));
-  return lines;
+  // Not `lines.push(...entries)`: a call's arguments go on the stack, which
+  // overflows at some 100k lines.
+  return [
+    ...groups.flatMap((group) => [
+      `${indent}${group.key}: {`,
+      ...renderEntryLines(group.entries, indent + '  ', lineFor),
+      `${indent}}${closeSuffix}`,
+    ]),
+    ...renderEntryLines(ungrouped, indent, lineFor),
+  ];
 }
 
 function assertGroupPrefixCompatible(prefix: string | undefined, group: boolean | undefined): void {
