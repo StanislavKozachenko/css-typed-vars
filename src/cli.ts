@@ -714,7 +714,8 @@ async function main(): Promise<void> {
       if (!(await mode(target, report))) ok = false;
     }
     if (format === 'json') console.log(JSON.stringify(jsonReport(report)));
-    if (!ok) process.exit(1);
+    // Not process.exit(): it drops the output a pipe hasn't taken yet.
+    if (!ok) process.exitCode = 1;
     return;
   }
 

@@ -827,6 +827,14 @@ describe('CLI --format', () => {
     }
   });
 
+  it('writes a long report in full to a pipe before it exits', async () => {
+    const count = 5000;
+    const css = `.a{${Array.from({ length: count }, (_, i) => `top:var(--v${i});`).join('')}}`;
+    const { status, stdout } = await runCli({ 'x.css': css }, ['--input', 'x.css', ...jsonArgs(['--lint-refs'])]);
+    expect(status).toBe(1);
+    expect(JSON.parse(stdout).issues).toHaveLength(count);
+  });
+
   it('rejects --format without a reporting mode, with --watch, or with --init', async () => {
     const files = { 'x.css': ':root { --a: 1px; }' };
     const noMode = await runCli(files, ['--input', 'x.css', '--output', 'vars.ts', '--format', 'json']);
