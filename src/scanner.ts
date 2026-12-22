@@ -29,11 +29,11 @@ export function selectorOptionsError(selectors: string[] | undefined, themes: Re
 // re-include: the scan's own globber reads such a pattern as no exclusion at
 // all, so it's dropped here too — picomatch would instead read it as "match
 // everything but this", flipping the exclude into its opposite.
-const isNegatedGlob = (pattern: string): boolean => pattern.startsWith('!') && pattern[1] !== '(';
+export const isNegatedGlob = (pattern: string): boolean => pattern.startsWith('!') && pattern[1] !== '(';
 
 // The syntax a file is written in, from its extension. Anything unrecognized
 // is read as SCSS: `//` is a line comment there, as it has always been.
-function syntaxFor(file: string): CssSyntax {
+export function syntaxFor(file: string): CssSyntax {
   const lower = file.toLowerCase();
   if (lower.endsWith('.css')) return 'css';
   if (lower.endsWith('.less')) return 'less';

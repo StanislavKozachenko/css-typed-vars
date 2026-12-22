@@ -1,13 +1,13 @@
 import { readFileSync, statSync } from 'node:fs';
-import { extname, isAbsolute } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
-import { parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences, type CssSyntax } from './parser.js';
-import { noFilesMatchedMessage } from './scanner.js';
+import { parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences } from './parser.js';
+import { isNegatedGlob, noFilesMatchedMessage, syntaxFor } from './scanner.js';
 
 export interface NoUndefinedVarOptions {
-  /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. */
+  /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. A negated glob (`!vendor/**`) excludes. */
   input: string | string[];
   /** Exact names or `--prefix-*` patterns to ignore. */
   ignore?: string[];
@@ -22,26 +22,30 @@ const GLOB_TTL_MS = 1000;
 
 const cache = new Map<string, { files: string[]; globbedAt: number; signature: string; names: Set<string> }>();
 
-function syntaxFor(file: string): CssSyntax {
-  const ext = extname(file).toLowerCase();
-  if (ext === '.scss') return 'scss';
-  if (ext === '.less') return 'less';
-  return 'css';
-}
-
-function resolveCssFiles(pattern: string, cwd: string): string[] {
+// `ignore` holds the negated globs of `input`, without their `!`. As in the
+// CLI's scan, they're matched against a path in the form of the glob that found
+// it: relative to the working directory, or absolute for an absolute glob.
+function resolveCssFiles(pattern: string, ignore: string[], cwd: string): string[] {
   if (!isAbsolute(pattern)) {
-    return globSync(pattern, { cwd, absolute: true, onlyFiles: true });
+    return globSync(pattern, { cwd, absolute: true, onlyFiles: true, ignore });
   }
+  const isIgnored = picomatch(ignore, { dot: true });
+  const notIgnored = (file: string) => !isIgnored(file.replace(/\\/g, '/'));
   try {
-    if (statSync(pattern).isFile()) return [pattern];
+    if (statSync(pattern).isFile()) return [pattern].filter(notIgnored);
   } catch {
     // Not a file: an absolute glob, as `path.join(import.meta.dirname, 'src/**/*.css')` makes one.
   }
   // Walked from the glob's static base, like the CLI's scan: matched from the
   // working directory, an absolute glob finds nothing outside it.
   const { base, glob, isGlob } = picomatch.scan(pattern.replace(/\\/g, '/'));
-  return isGlob ? globSync(glob, { cwd: base, absolute: true, onlyFiles: true }) : [];
+  return isGlob ? globSync(glob, { cwd: base, absolute: true, onlyFiles: true }).filter(notIgnored) : [];
+}
+
+function findCssFiles(patterns: string[], cwd: string): string[] {
+  const ignore = patterns.filter(isNegatedGlob).map((p) => p.slice(1).replace(/\\/g, '/'));
+  const files = patterns.filter((p) => !isNegatedGlob(p)).flatMap((p) => resolveCssFiles(p, ignore, cwd));
+  return [...new Set(files)].sort();
 }
 
 function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
@@ -50,7 +54,7 @@ function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
   const cached = cache.get(key);
   const now = Date.now();
   const fresh = cached !== undefined && now - cached.globbedAt >= 0 && now - cached.globbedAt < GLOB_TTL_MS;
-  const files = fresh ? cached.files : [...new Set(patterns.flatMap((pattern) => resolveCssFiles(pattern, cwd)))].sort();
+  const files = fresh ? cached.files : findCssFiles(patterns, cwd);
   // Most likely a mistyped glob or another working directory. Every reference in
   // the project would be reported, so fail as the CLI does. Not cached: an
   // editor goes on as soon as a stylesheet is there.
