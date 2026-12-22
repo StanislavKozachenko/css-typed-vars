@@ -133,6 +133,37 @@ describe('eslint no-undefined-var', () => {
     expect(messages.map((m) => m.message)).toEqual(["CSS variable '--missing' is not declared in the configured CSS files."]);
   });
 
+  it('excludes the files of a negated glob, as the CLI does', async () => {
+    const cwd = join(dir, 'negated');
+    await mkdir(join(cwd, 'styles', 'vendor'), { recursive: true });
+    await writeFile(join(cwd, 'styles', 'tokens.css'), ':root { --own: 1px; }');
+    await writeFile(join(cwd, 'styles', 'vendor', 'lib.css'), ':root { --vendored: 1px; }');
+    const undeclared = (input: string[]) =>
+      new Linter({ cwd })
+        .verify(
+          `const a = 'var(--own)'; const b = 'var(--vendored)';`,
+          [{ plugins: { 'css-typed-vars': plugin }, rules: { 'css-typed-vars/no-undefined-var': ['error', { input }] } }],
+          'app.js',
+        )
+        .map((m) => m.message.match(/--\w+/)?.[0]);
+
+    expect(undeclared(['styles/**/*.css'])).toEqual([]);
+    expect(undeclared(['styles/**/*.css', '!styles/vendor/**'])).toEqual(['--vendored']);
+    expect(undeclared(['!**/vendor/**', 'styles/**/*.css'])).toEqual(['--vendored']);
+    expect(undeclared([join(cwd, '**', '*.css'), '!**/vendor/**'])).toEqual(['--vendored']);
+    expect(undeclared([join(cwd, '**', '*.css'), `!${join(cwd, 'styles', 'vendor', '**')}`])).toEqual(['--vendored']);
+    // An extglob, not a negation.
+    expect(undeclared(['styles/!(vendor)/*.css', 'styles/*.css'])).toEqual(['--vendored']);
+    expect(() => undeclared(['styles/vendor/*.css', '!**/vendor/**'])).toThrow('no files matched input');
+  });
+
+  it('reads // as a comment in a file that is neither .css, .scss nor .less, as the CLI does', async () => {
+    const input = join(dir, 'tokens.pcss');
+    await writeFile(input, "// The brand's color\n:root { --brand: red; }\n// --old: blue;");
+    const messages = lint(`const a = 'var(--brand)'; const b = 'var(--old)';`, { input });
+    expect(messages.map((m) => m.message)).toEqual(["CSS variable '--old' is not declared in the configured CSS files."]);
+  });
+
   it('fails when input matches no files', () => {
     const cwd = join(dir, 'empty');
     const verify = (input: string | string[], code = `const a = 'var(--color-primary)';`) =>
