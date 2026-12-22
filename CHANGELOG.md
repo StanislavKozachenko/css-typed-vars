@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.21.0] - 2026-12-22
+
+### Added
+
+- declare eslint 8.40+ as an optional peer dependency
+
+### Fixed
+
+- accept any installed eslint as the optional peer
+- don't crash on a file with a lone CR or U+2028
+- read input as the CLI does
+- don't overflow the stack at 100,000+ variables or findings
+- write a long report in full when stdout is a pipe
+- fail when input matches no files
+
+### Changed
+
+- say a negated glob excludes files from the ESLint rule's input
+- name the ESLint versions the plugin supports
+- say the ESLint rule fails when input matches no files
+- build the docs on pull requests that touch them
+
+---
+
+
 ## [0.20.0] - 2026-12-21
 
 ### Added
