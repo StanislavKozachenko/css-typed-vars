@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
-import { parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences } from './parser.js';
+import { lineStartsOf, parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences } from './parser.js';
 import { isNegatedGlob, noFilesMatchedMessage, syntaxFor } from './scanner.js';
 
 export interface NoUndefinedVarOptions {
@@ -127,6 +127,9 @@ export const noUndefinedVarRule: Rule.RuleModule = {
         const sourceCode = context.sourceCode;
         const text = sourceCode.getText();
         const comments = sourceCode.getAllComments();
+        // The parser's lines end at a \n only. ESLint's also end at a lone \r,
+        // U+2028 and U+2029, so a location is taken from the text's index.
+        const lineStarts = lineStartsOf(text);
 
         // What the file sets itself — an object key (`'--gap': 4`), a `style`
         // attribute, `setProperty('--gap', ...)` — is declared for its own
@@ -136,14 +139,13 @@ export const noUndefinedVarRule: Rule.RuleModule = {
         for (const ref of parseSourceVarReferences(text)) {
           if (declared.has(ref.name) || own.has(ref.name) || matchesIgnore(ref.name, ignore)) continue;
 
-          const loc = { line: ref.line, column: ref.column - 1 };
-          const index = sourceCode.getIndexFromLoc(loc);
+          const index = lineStarts[ref.line - 1] + ref.column - 1;
           if (comments.some((comment) => comment.range && index >= comment.range[0] && index < comment.range[1])) {
             continue;
           }
 
           context.report({
-            loc,
+            loc: sourceCode.getLocFromIndex(index),
             messageId: 'undefinedVar',
             data: { name: ref.name },
           });

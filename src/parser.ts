@@ -1242,7 +1242,7 @@ function lastAtOrBefore<T>(items: T[], value: number, key: (item: T) => number):
 }
 
 // Where each line of text starts, to turn a position into a line and column.
-function lineStartsOf(text: string): number[] {
+export function lineStartsOf(text: string): number[] {
   const lineStarts = [0];
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) lineStarts.push(i + 1);
   return lineStarts;
