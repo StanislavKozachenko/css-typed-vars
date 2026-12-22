@@ -4,6 +4,7 @@ import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import { parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences, type CssSyntax } from './parser.js';
+import { noFilesMatchedMessage } from './scanner.js';
 
 export interface NoUndefinedVarOptions {
   /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. */
@@ -50,6 +51,10 @@ function loadDeclaredNames(input: string | string[], cwd: string): Set<string> {
   const now = Date.now();
   const fresh = cached !== undefined && now - cached.globbedAt >= 0 && now - cached.globbedAt < GLOB_TTL_MS;
   const files = fresh ? cached.files : [...new Set(patterns.flatMap((pattern) => resolveCssFiles(pattern, cwd)))].sort();
+  // Most likely a mistyped glob or another working directory. Every reference in
+  // the project would be reported, so fail as the CLI does. Not cached: an
+  // editor goes on as soon as a stylesheet is there.
+  if (files.length === 0) throw new Error(noFilesMatchedMessage('input', input, cwd));
   const globbedAt = fresh ? cached.globbedAt : now;
   const signature = files
     .map((file) => {

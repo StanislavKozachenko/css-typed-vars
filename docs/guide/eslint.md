@@ -35,6 +35,8 @@ const cssTypedVars = require('css-typed-vars/eslint');
 
 `input` is resolved relative to ESLint's working directory. It may be a single glob or an array of globs. An absolute path or glob works too, e.g. `path.join(import.meta.dirname, 'src/styles/**/*.css')` for a config that is used from several working directories.
 
+If `input` matches no files, the rule fails with an error that names the globs and the directory they were resolved from, as the CLI does: a mistyped glob would otherwise report every reference in the project.
+
 ## What is checked
 
 - `var(--color-primary)` and `var(--color-primary, red)` inside strings, template literals and JSX in JS/TS/JSX files.
