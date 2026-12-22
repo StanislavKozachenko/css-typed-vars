@@ -97,9 +97,9 @@ export async function findFiles(patterns: string | string[], exclude?: string | 
 
 // A one-line message for a glob that matched no file: most likely a mistyped
 // glob, or one that's relative to another directory than the working one.
-export function noFilesMatchedMessage(option: string, patterns: string | string[]): string {
+export function noFilesMatchedMessage(option: string, patterns: string | string[], cwd = process.cwd()): string {
   const globs = normalizePatterns(patterns).map((p) => `"${p}"`).join(', ');
-  return `css-typed-vars: no files matched ${option} ${globs} (relative to ${process.cwd().replace(/\\/g, '/')}).`;
+  return `css-typed-vars: no files matched ${option} ${globs} (relative to ${cwd.replace(/\\/g, '/')}).`;
 }
 
 // Builds a predicate telling whether a file (absolute, or relative to `cwd`)

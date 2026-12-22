@@ -133,6 +133,26 @@ describe('eslint no-undefined-var', () => {
     expect(messages.map((m) => m.message)).toEqual(["CSS variable '--missing' is not declared in the configured CSS files."]);
   });
 
+  it('fails when input matches no files', () => {
+    const cwd = join(dir, 'empty');
+    const verify = (input: string | string[], code = `const a = 'var(--color-primary)';`) =>
+      new Linter({ cwd }).verify(
+        code,
+        [{ plugins: { 'css-typed-vars': plugin }, rules: { 'css-typed-vars/no-undefined-var': ['error', { input }] } }],
+        'app.js',
+      );
+    const relativeTo = `(relative to ${cwd.replace(/\\/g, '/')})`;
+
+    expect(() => verify('scr/*.css')).toThrow(`css-typed-vars: no files matched input "scr/*.css" ${relativeTo}`);
+    expect(() => verify(['a/*.css', 'b/*.scss'])).toThrow(`no files matched input "a/*.css", "b/*.scss" ${relativeTo}`);
+    expect(() => verify(join(dir, 'missing.css'))).toThrow('no files matched input');
+    expect(() => verify(join(dir, 'missing', '*.css'))).toThrow('no files matched input');
+    // A mistake in the config, whether or not the linted file has a reference.
+    expect(() => verify('scr/*.css', 'const a = 1;')).toThrow('no files matched input');
+    // One glob that matches is enough, as for the CLI.
+    expect(verify(['scr/*.css', css])).toEqual([]);
+  });
+
   describe('with a glob', () => {
     let project: string;
     let count = 0;
@@ -182,6 +202,18 @@ describe('eslint no-undefined-var', () => {
       expect(verify(`const x = 'var(--first)';`)).toEqual([]);
       await rm(join(project, 'styles', 'tokens.css'));
       expect(verify(`const x = 'var(--first)';`)).toHaveLength(1);
+    });
+
+    it('fails while no stylesheet is left, and goes on once there is one', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const verify = await setup();
+      const tokens = join(project, 'styles', 'tokens.css');
+      expect(verify(`const x = 'var(--first)';`)).toEqual([]);
+      await rm(tokens);
+      vi.setSystemTime(Date.now() + 1500);
+      expect(() => verify(`const x = 'var(--first)';`)).toThrow('no files matched input "styles/**/*.css"');
+      await writeFile(tokens, ':root { --second: 1px; }');
+      expect(verify(`const x = 'var(--second)';`)).toEqual([]);
     });
 
     it('picks up a new stylesheet a moment later', async () => {
