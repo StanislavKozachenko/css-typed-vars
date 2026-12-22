@@ -513,6 +513,21 @@ describe('grouped output (group: true)', () => {
     expect(result).toContain("    /** @default red */\n    primary: 'var(--color-primary)',");
   });
 
+  it('renders 200,000 variables without overflowing the stack', () => {
+    const count = 200_000;
+    const names = (prefix: string) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+    // In one group, then with no group at all.
+    const grouped = generateCode(names('--g-v'), { group: true }).split('\n');
+    expect(grouped).toHaveLength(count + 6);
+    expect(grouped.slice(count, count + 4)).toEqual([
+      `    v${count - 3}: 'var(--g-v${count - 3})',`,
+      `    v${count - 2}: 'var(--g-v${count - 2})',`,
+      `    v${count - 1}: 'var(--g-v${count - 1})',`,
+      '  },',
+    ]);
+    expect(generateCode(names('--v'), { group: true })).toContain(`  v${count - 1}: 'var(--v${count - 1})',\n} as const;`);
+  });
+
   it('throws when combined with prefix', () => {
     expect(() => generateCode(['--color-primary'], 'theme', undefined, undefined, true)).toThrow(/cannot be combined with "prefix"/);
   });

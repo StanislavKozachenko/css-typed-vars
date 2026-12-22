@@ -37,7 +37,7 @@ async function runCli(files: Record<string, string>, args: string[]) {
     await mkdir(join(cwd, path, '..'), { recursive: true });
     await writeFile(join(cwd, path), content);
   }
-  const result = spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { cwd, status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -834,6 +834,21 @@ describe('CLI --format', () => {
     expect(status).toBe(1);
     expect(JSON.parse(stdout).issues).toHaveLength(count);
   });
+
+  it('reports 200,000 results without overflowing the stack', async () => {
+    const count = 200_000;
+    const repeat = (text: (i: number) => string) => Array.from({ length: count }, (_, i) => text(i)).join('');
+    const refs = await runCli({ 'x.css': `.a{${repeat((i) => `top:var(--v${i});`)}}` }, ['--input', 'x.css', ...jsonArgs(['--lint-refs'])]);
+    expect(refs.stderr).toBe('');
+    expect(JSON.parse(refs.stdout).issues).toHaveLength(count);
+
+    const unused = await runCli(
+      { 'x.css': `:root{${repeat((i) => `--v${i}:0;`)}}`, 'x.ts': '' },
+      ['--input', 'x.css', '--usage', 'x.ts', ...jsonArgs(['--prune-check'])],
+    );
+    expect(unused.stderr).toBe('');
+    expect(JSON.parse(unused.stdout).unused).toHaveLength(count);
+  }, 30_000);
 
   it('rejects --format without a reporting mode, with --watch, or with --init', async () => {
     const files = { 'x.css': ':root { --a: 1px; }' };
