@@ -31,7 +31,7 @@ In a CommonJS config (`eslint.config.cjs`, or `eslint.config.js` in a package wi
 const cssTypedVars = require('css-typed-vars/eslint');
 ```
 
-`input` is resolved relative to ESLint's working directory. It may be a single glob or an array of globs. An absolute path or glob works too, e.g. `path.join(import.meta.dirname, 'src/styles/**/*.css')` for a config that is used from several working directories.
+`input` is resolved relative to ESLint's working directory. It may be a single glob or an array of globs, where a negated glob excludes files: `['src/**/*.css', '!**/vendor/**']`. An absolute path or glob works too, e.g. `path.join(import.meta.dirname, 'src/styles/**/*.css')` for a config that is used from several working directories.
 
 If `input` matches no files, the rule fails with an error that names the globs and the directory they were resolved from, as the CLI does: a mistyped glob would otherwise report every reference in the project.
 
