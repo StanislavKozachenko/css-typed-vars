@@ -8,7 +8,7 @@ The generated `cssVars` object is type-checked, but raw `var(--x)` strings in yo
 
 ## Setup
 
-Requires ESLint 8.40 or later (8.x, 9.x or 10.x) with a flat config (`eslint.config.js`). ESLint is an optional peer dependency: without the plugin you don't need it installed.
+Requires ESLint 8.40 or later (8.x, 9.x or 10.x) with a flat config (`eslint.config.js`). ESLint is an optional peer dependency: without the plugin you don't need it installed. The package manager doesn't check the version, so that an older ESLint in the project never blocks installing the CLI or a bundler plugin; on ESLint older than 8.40 the rule crashes.
 
 ```js
 // eslint.config.js
