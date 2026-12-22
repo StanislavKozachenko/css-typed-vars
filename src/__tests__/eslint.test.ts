@@ -79,6 +79,16 @@ describe('eslint no-undefined-var', () => {
     expect(messages).toEqual([]);
   });
 
+  it.each([
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029'],
+    ['a lone CR', '\r'],
+    ['CRLF', '\r\n'],
+  ])('reports the right place after %s', (_, terminator) => {
+    const messages = lint(`const a = \`${terminator}\`; // var(--commented-out)\nconst b = 'var(--missing)';`);
+    expect(messages).toMatchObject([{ messageId: 'undefinedVar', line: 3, column: 12 }]);
+  });
+
   it('supports exact ignores and prefix patterns', () => {
     const messages = lint(
       `const a = 'var(--tw-ring)'; const b = 'var(--vendor-x)'; const c = 'var(--real-missing)';`,
