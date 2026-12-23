@@ -905,4 +905,35 @@ describe('createFileMatcher agrees with what the globs scan', () => {
     expect(names((await scanCss('**/*.css', '!vendor/**')).files)).toEqual(matched('**/*.css', '!vendor/**'));
     expect(names((await scanCss('**/*.css', ['vendor/**', '!vendor/v.css'])).files)).toEqual(matched('**/*.css', ['vendor/**', '!vendor/v.css']));
   });
+
+  describe('from a working directory below others', () => {
+    // `dist` is a name that an exclude is likely to have.
+    const cwdName = 'dist/app';
+
+    beforeAll(async () => {
+      for (const file of ['dist/app/src/a.css', 'dist/app/src/dist/b.css', 'dist/ui/u.css', 'dist/ui/vendor/v.css', 'dist/ui/src/dist/w.css']) {
+        await mkdir(join(root, file, '..'), { recursive: true });
+        await writeFile(join(root, file), ':root { --x: 1; }');
+      }
+      process.chdir(join(root, cwdName));
+    });
+
+    afterAll(() => process.chdir(root));
+
+    it.each<[string, string | string[], string[], string[]]>([
+      ['a **/ exclude and a ../ glob', '../ui/**/*.css', ['**/vendor/**'], ['dist/ui/src/dist/w.css', 'dist/ui/u.css']],
+      ['a **/ exclude and a ../../ glob', '../../dist/ui/**/*.css', ['**/vendor/**'], ['dist/ui/src/dist/w.css', 'dist/ui/u.css']],
+      ['a negated glob and a ../ glob', ['../ui/**/*.css', '!**/vendor/**'], [], ['dist/ui/src/dist/w.css', 'dist/ui/u.css']],
+      ["an exclude of the working directory's own", '../ui/**/*.css', ['vendor/**'], ['dist/ui/src/dist/w.css', 'dist/ui/u.css', 'dist/ui/vendor/v.css']],
+      ['an exclude that a parent directory matches', ['src/**/*.css', '../ui/*.css'], ['**/dist/**'], ['dist/app/src/a.css', 'dist/ui/u.css']],
+      ['an absolute exclude', 'src/**/*.css', ['<root>/dist/app/src/dist/**'], ['dist/app/src/a.css']],
+      ['a glob that is not normalized', ['./../app/src//*.css', 'src/../../ui/./*.css'], [], ['dist/app/src/a.css', 'dist/ui/u.css']],
+    ])('agrees with findFiles on %s', async (_name, input, exclude, expected) => {
+      const ignore = exclude.map((p) => p.replace('<root>', root.replace(/\\/g, '/')));
+      expect(names(await findFiles(input, ignore))).toEqual(expected);
+      const isMatch = createFileMatcher(input, ignore);
+      const files = ['app/src/a.css', 'app/src/dist/b.css', 'ui/u.css', 'ui/vendor/v.css', 'ui/src/dist/w.css'];
+      expect(files.map((file) => `dist/${file}`).filter((file) => isMatch(join(root, file))).sort()).toEqual(expected);
+    });
+  });
 });

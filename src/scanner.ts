@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { dirname, posix, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
 import { parseThemedDeclarations, type ThemedDeclarations, Rank, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type CssSyntax, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
@@ -55,12 +55,25 @@ function comparePaths(a: string, b: string): number {
   return as.length - bs.length;
 }
 
+// The ignore globs for files outside the working directory: `**/vendor/**` has
+// to exclude from `../ui/**/*.css` too, but `**` doesn't match the `..` of a
+// relative path, so it's repeated after each number of `../` up to what `path`
+// (a file or a glob) starts with. A glob without a leading `**/` is left as it is: `vendor/**`
+// is the working directory's own.
+export function ignoreFor(path: string, ignore: string[]): string[] {
+  const anywhere = ignore.filter((glob) => glob.startsWith('**/'));
+  const result = [...ignore];
+  const parents = /^(?:\.\.\/)*/.exec(posix.normalize(path))![0];
+  for (let prefix = '../'; prefix.length <= parents.length; prefix += '../') result.push(...anywhere.map((glob) => prefix + glob));
+  return result;
+}
+
 // Ignore globs are matched against a path in the same form as the glob that
 // found it: relative to the working directory, or absolute for an absolute
 // glob — so `**/vendor/**` excludes from `/abs/styles/**/*.css` too.
 async function globFiles(pattern: string, ignore: string[]): Promise<string[]> {
   if (!/^(?:[A-Za-z]:)?\//.test(pattern)) {
-    return glob(pattern, { absolute: true, ignore, expandDirectories: false });
+    return glob(pattern, { absolute: true, ignore: ignoreFor(pattern, ignore), expandDirectories: false });
   }
   // tinyglobby would walk from the working directory and match the absolute
   // glob against real directory names, missing one written through a Windows
@@ -110,24 +123,49 @@ export function createFileMatcher(
   exclude?: string | string[],
   cwd: string = process.cwd(),
 ): (file: string) => boolean {
-  const compile = (globs: string[]) => picomatch(globs.map((p) => p.replace(/^\.\//, '')));
-  // A negated glob (`!vendor/**`) excludes, as in findFiles — picomatch would
-  // read it as "anything but vendor/**", matching every other file.
   const normalized = normalizePatterns(patterns);
-  const include = compile(normalized.filter((p) => !p.startsWith('!')));
-  // A leading `!` in `exclude` is no re-include, here as in findFiles: such a
-  // pattern excludes nothing, instead of flipping picomatch's ignore check
-  // into a match-everything-else that rejects every file.
-  const ignore = compile([
+  // A negated glob (`!vendor/**`) excludes, as in findFiles — picomatch would
+  // read it as "anything but vendor/**", matching every other file. A leading
+  // `!` in `exclude` is no re-include, here as there: such a pattern excludes
+  // nothing, instead of flipping picomatch's check into a match-everything-else
+  // that rejects every file.
+  const ignore = [
     ...(exclude ? normalizePatterns(exclude).filter((p) => !isNegatedGlob(p)) : []),
     ...normalized.filter((p) => p.startsWith('!')).map((p) => p.slice(1)),
-  ]);
+  ].map((p) => posix.normalize(p));
+  const include = normalized.filter((p) => !p.startsWith('!'));
+  // Each glob is matched against a path in its own form, and so are the ignore
+  // globs, as globFiles does: `**/dist/**` mustn't exclude the files of
+  // `src/**/*.css` because the project itself is somewhere below a `dist`.
+  const isIncluded = picomatch(include.filter((p) => !isAbsolute(p)).map((p) => relativeGlob(p, cwd)));
+  const isIncludedAbsolute = picomatch(include.filter((p) => isAbsolute(p)).map((p) => posix.normalize(p)));
+  const isIgnoredAbsolute = picomatch(ignore, { dot: true });
+  const isIgnoredByAbsolute = picomatch(ignore.filter((p) => isAbsolute(p)), { dot: true });
+  // Compiled once per number of leading `../`, not once per file.
+  const ignoreMatchers = new Map<string, (path: string) => boolean>();
+  const isIgnored = (path: string): boolean => {
+    const parents = /^(?:\.\.\/)*/.exec(path)![0];
+    let matcher = ignoreMatchers.get(parents);
+    if (!matcher) ignoreMatchers.set(parents, matcher = picomatch(ignoreFor(path, ignore), { dot: true }));
+    return matcher(path);
+  };
   return (file) => {
     const absolute = resolve(cwd, file).replace(/\\/g, '/');
     const fromCwd = relative(cwd, absolute).replace(/\\/g, '/');
-    const matches = (test: (path: string) => boolean) => test(fromCwd) || test(absolute);
-    return matches(include) && !matches(ignore);
+    return (isIncluded(fromCwd) && !isIgnored(fromCwd) && !isIgnoredByAbsolute(absolute))
+      || (isIncludedAbsolute(absolute) && !isIgnoredAbsolute(absolute));
   };
+}
+
+// A relative glob as `path.relative` would write the files it matches, since
+// that's what it's compared with: `./styles//*.css` is `styles/*.css`, and
+// `../../packages/ui/*.css` in `packages/app` is `../ui/*.css`.
+function relativeGlob(pattern: string, cwd: string): string {
+  const normalized = posix.normalize(pattern);
+  if (!normalized.startsWith('../')) return normalized;
+  const { base, glob, isGlob } = picomatch.scan(normalized);
+  const dir = relative(cwd, resolve(cwd, isGlob ? base : normalized)).replace(/\\/g, '/');
+  return isGlob ? posix.join(dir, glob) : dir;
 }
 
 export interface WatchRoot {

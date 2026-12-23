@@ -185,6 +185,13 @@ describe('eslint no-undefined-var', () => {
     expect(undeclared(['!**/vendor/**', 'styles/**/*.css'])).toEqual(['--vendored']);
     expect(undeclared([join(cwd, '**', '*.css'), '!**/vendor/**'])).toEqual(['--vendored']);
     expect(undeclared([join(cwd, '**', '*.css'), `!${join(cwd, 'styles', 'vendor', '**')}`])).toEqual(['--vendored']);
+    // Also for files outside the working directory.
+    const sibling = join(cwd, '..', 'negated-sibling');
+    await mkdir(join(sibling, 'vendor'), { recursive: true });
+    await writeFile(join(sibling, 'own.css'), ':root { --own: 1px; }');
+    await writeFile(join(sibling, 'vendor', 'lib.css'), ':root { --vendored: 1px; }');
+    expect(undeclared(['../negated-sibling/**/*.css', '!**/vendor/**'])).toEqual(['--vendored']);
+    expect(() => undeclared(['../negated-sibling/vendor/lib.css', '!**/vendor/**'])).toThrow('no files matched input');
     // An extglob, not a negation.
     expect(undeclared(['styles/!(vendor)/*.css', 'styles/*.css'])).toEqual(['--vendored']);
     expect(() => undeclared(['styles/vendor/*.css', '!**/vendor/**'])).toThrow('no files matched input');
