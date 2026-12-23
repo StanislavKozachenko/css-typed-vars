@@ -22,13 +22,13 @@ Nothing has to be rewritten in one go: a generated key is the same string you wr
    + element.style.color = cssVars.colorPrimary
    ```
 
-3. Find what is left, treating every declared variable as known:
+3. Find the hand-written references to variables that don't exist:
 
    ```sh
    npx css-typed-vars --lint-refs --refs-source "src/**/*.{ts,tsx}"
    ```
 
-   A reference without a fallback is an error, one with a fallback is a warning, so this also lists the strings a migration has not reached. `--refs-ignore` skips names the tool cannot know about (`--radix-*` from a component library).
+   A reference without a fallback is an error, one with a fallback is a warning. A reference to a declared variable isn't reported, so to list the strings the migration has not reached, search for `var(--` in your source files. `--refs-ignore` skips names the tool cannot know about (`--radix-*` from a component library).
 
 4. Keep it true in CI:
 
@@ -37,7 +37,7 @@ Nothing has to be rewritten in one go: a generated key is the same string you wr
    npx css-typed-vars --lint-refs --refs-source "src/**/*.{ts,tsx}"
    ```
 
-Commit the generated file or regenerate it during the build — both work, and `--check` catches a stale copy either way.
+Commit the generated file or regenerate it during the build — both work. `--check` is for a committed file: it fails when the copy is stale.
 
 ## From SCSS or Less variables
 
