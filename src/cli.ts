@@ -234,12 +234,21 @@ const INIT_INPUT_GLOBS = [
   'app/**/*.{css,scss,less}',
   '**/*.{css,scss,less}',
 ];
-const INIT_IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.git/**'];
+// Written to the config along with the glob for the whole project, which would
+// otherwise read the stylesheets of every installed package.
+const INIT_EXCLUDE = ['**/node_modules/**', '**/dist/**', '**/build/**'];
+const INIT_IGNORE = [...INIT_EXCLUDE, '**/.git/**'];
 
-async function detectInput(): Promise<{ pattern: string; isFound: boolean }> {
+interface DetectedInput {
+  pattern: string;
+  exclude?: string[];
+  isFound: boolean;
+}
+
+async function detectInput(): Promise<DetectedInput> {
   for (const pattern of INIT_INPUT_GLOBS) {
     const files = await glob(pattern, { cwd: process.cwd(), ignore: INIT_IGNORE, expandDirectories: false });
-    if (files.length > 0) return { pattern, isFound: true };
+    if (files.length > 0) return { pattern, exclude: pattern.startsWith('**/') ? INIT_EXCLUDE : undefined, isFound: true };
   }
   return { pattern: 'src/**/*.{css,scss,less}', isFound: false };
 }
@@ -253,11 +262,12 @@ const quoteConfigString = (value: string): string => `'${value.replace(/\\/g, '\
 // loaded — a JSDoc type, or a type-only import that is erased — so it works
 // when the CLI is run by a bare `npx css-typed-vars` in a project that doesn't
 // have the package installed. `defineConfig` would need it to be.
-function configSource(format: ConfigFormat, input: string, output: string): string {
+function configSource(format: ConfigFormat, input: string, exclude: string[] | undefined, output: string): string {
   if (format === 'json') {
-    return `${JSON.stringify({ $schema: './node_modules/css-typed-vars/schema.json', input, output }, null, 2)}\n`;
+    return `${JSON.stringify({ $schema: './node_modules/css-typed-vars/schema.json', input, exclude, output }, null, 2)}\n`;
   }
-  const options = `{\n  input: ${quoteConfigString(input)},\n  output: ${quoteConfigString(output)},\n}`;
+  const excludeLine = exclude ? `\n  exclude: [${exclude.map(quoteConfigString).join(', ')}],` : '';
+  const options = `{\n  input: ${quoteConfigString(input)},${excludeLine}\n  output: ${quoteConfigString(output)},\n}`;
   if (format === 'ts') return `import type { Config } from 'css-typed-vars';\n\nexport default ${options} satisfies Config;\n`;
   if (format === 'cjs-ts') return `module.exports = ${options} satisfies import('css-typed-vars').Config;\n`;
   const type = "/** @type {import('css-typed-vars').Config} */";
@@ -302,13 +312,14 @@ async function init(): Promise<void> {
   }
 
   const input = getArg('--input');
-  const detected = input === undefined ? await detectInput() : { pattern: input, isFound: true };
+  const detected: DetectedInput = input === undefined ? await detectInput() : { pattern: input, isFound: true };
   const output = getArg('--output') ?? await detectOutput();
   await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, configSource(format, detected.pattern, output), 'utf8');
+  await writeFile(target, configSource(format, detected.pattern, detected.exclude, output), 'utf8');
 
   console.log(`Created ${path}`);
   console.log(`  input:  ${detected.pattern}`);
+  if (detected.exclude) console.log(`  exclude: ${detected.exclude.join(', ')}`);
   console.log(`  output: ${output}`);
   if (!detected.isFound) console.warn(`css-typed-vars: no CSS files found; edit "${path}" to point at your styles.`);
   console.log('\nNext:\n  npx css-typed-vars            # generate once\n  npx css-typed-vars --watch    # keep it in sync');
