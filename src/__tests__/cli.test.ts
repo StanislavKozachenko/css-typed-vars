@@ -598,6 +598,20 @@ describe('CLI --init', () => {
     expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
   });
 
+  it.each(['css-typed-vars.config.mjs', 'css-typed-vars.config.json'])('leaves installed packages out of a project-wide glob in a %s', async (file) => {
+    const { cwd, status, stdout } = await runCli({
+      'assets/a.css': ':root { --own: 1; }',
+      'node_modules/lib/dist/lib.css': ':root { --installed: 1; }',
+      'dist/out.css': ':root { --built: 1; }',
+    }, ['--init', '--config', file]);
+    expect(status).toBe(0);
+    expect(stdout).toContain('  input:  **/*.{css,scss,less}\n  exclude: **/node_modules/**, **/dist/**, **/build/**\n');
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    const vars = await readFile(join(cwd, 'cssVars.ts'), 'utf8');
+    expect(vars.match(/var\(--\w+\)/g)).toEqual(['var(--own)']);
+  });
+
   it('writes the file --config names, creating its directory', async () => {
     const { cwd, status } = await runCli({
       'assets/a.css': ':root { --a: 1; }',
