@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.21.1] - 2026-12-23
+
+### Fixed
+
+- don't report a decrement such as y-(--i) as a variable
+- leave installed packages out of the project-wide glob --init writes
+- keep watching a directory that is created or comes back later
+- apply a **/ exclude to files outside the working directory
+- read an input glob written with backslashes, or a file path with brackets
+- write an --init config that loads in a CommonJS package
+
+### Changed
+
+- correct the migration, CI and programmatic API guides
+- mention the exclude --init writes
+- don't watch directories whose whole content is excluded
+- say that the package type picks the syntax of a .js config
+
+---
+
+
 ## [0.21.0] - 2026-12-22
 
 ### Added
