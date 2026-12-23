@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
@@ -26,15 +26,20 @@ const cache = new Map<string, { files: string[]; globbedAt: number; signature: s
 // CLI's scan, they're matched against a path in the form of the glob that found
 // it: relative to the working directory, or absolute for an absolute glob.
 function resolveCssFiles(pattern: string, ignore: string[], cwd: string): string[] {
-  if (!isAbsolute(pattern)) {
-    return globSync(pattern, { cwd, absolute: true, onlyFiles: true, ignore });
-  }
   const isIgnored = picomatch(ignore, { dot: true });
   const notIgnored = (file: string) => !isIgnored(file.replace(/\\/g, '/'));
+  // A file's own path, whatever it contains: `app/(marketing)/tokens.css`.
+  const path = resolve(cwd, pattern);
   try {
-    if (statSync(pattern).isFile()) return [pattern].filter(notIgnored);
+    if (statSync(path).isFile()) return notIgnored(isAbsolute(pattern) ? path : relative(cwd, path)) ? [path] : [];
   } catch {
-    // Not a file: an absolute glob, as `path.join(import.meta.dirname, 'src/**/*.css')` makes one.
+    // Not a file: a glob.
+  }
+  if (!isAbsolute(pattern)) {
+    // A backslash separates directories, as `path.join('src', '**', '*.css')`
+    // writes it on Windows, unless it escapes a bracket (`app/\(marketing\)/*.css`).
+    const normalized = pattern.replace(/\\(?![()[\]{}])/g, '/');
+    return globSync(normalized, { cwd, absolute: true, onlyFiles: true, ignore });
   }
   // Walked from the glob's static base, like the CLI's scan: matched from the
   // working directory, an absolute glob finds nothing outside it.
