@@ -149,6 +149,9 @@ export const noUndefinedVarRule: Rule.RuleModule = {
           if (comments.some((comment) => comment.range && index >= comment.range[0] && index < comment.range[1])) {
             continue;
           }
+          // `y-(--i)` in code is a subtraction and a decrement, not Tailwind's
+          // `bg-(--name)`, which is always inside a string or JSX text.
+          if (sourceCode.getTokenByRangeStart(index)?.value === '(') continue;
 
           context.report({
             loc: sourceCode.getLocFromIndex(index),
