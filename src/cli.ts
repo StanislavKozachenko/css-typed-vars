@@ -5,7 +5,7 @@ import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watch } from 'chokidar';
 import { glob } from 'tinyglobby';
-import { createFileMatcher, globWatchRoots, selectorOptionsError, type WatchRoot } from './scanner.js';
+import { createExcludedDirMatcher, createFileMatcher, globWatchRoots, selectorOptionsError, type WatchRoot } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { computeKeyPath, VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
@@ -679,6 +679,8 @@ function watchTarget(target: Target): void {
   // react only to the files a scan would read.
   const isInput = createFileMatcher(input!, exclude);
   const isUsage = prune ? createFileMatcher(usage!, usageExclude) : () => false;
+  const isExcludedFromInput = createExcludedDirMatcher(input!, exclude);
+  const isExcludedFromUsage = prune ? createExcludedDirMatcher(usage!, usageExclude) : () => true;
   const isWatched = (file: string) => !outputs.has(resolve(file)) && (isInput(file) || isUsage(file));
   const schedule = (label: string, file: string) => {
     console.log(`${label}: ${relative(process.cwd(), file).replace(/\\/g, '/')}`);
@@ -710,8 +712,11 @@ function watchTarget(target: Target): void {
       ignoreInitial: !isRestart,
       depth: depth === undefined ? undefined : depth + levels,
       // No need to watch a file that can't match, nor what is next to the way
-      // down to `dir`; the directories below it are still traversed.
-      ignored: (path, stats) => (stats?.isFile() === true && !isWatched(path)) || !(isWithin(path, dir) || isWithin(dir, path)),
+      // down to `dir`; the directories below it are still traversed, unless
+      // everything in them is excluded.
+      ignored: (path, stats) => (stats?.isFile() === true && !isWatched(path))
+        || !(isWithin(path, dir) || isWithin(dir, path))
+        || (isExcludedFromInput(path) && isExcludedFromUsage(path)),
     })
       .on('change', makeHandler('Changed'))
       .on('add', makeHandler('Added'))
