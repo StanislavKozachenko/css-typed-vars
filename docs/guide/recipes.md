@@ -180,10 +180,11 @@ jobs:
       - run: npx css-typed-vars --lint-refs --refs-source "src/**/*.{ts,tsx}"
 ```
 
-If it isn't committed, generate and fail on a diff instead:
+If it isn't committed, there is nothing to compare with. Generate it before the steps that need it, and the type check fails on a variable that is gone:
 
-```sh
-npm run generate:vars && git diff --exit-code -- src/cssVars.ts
+```yaml
+      - run: npx css-typed-vars
+      - run: npx tsc --noEmit
 ```
 
 `--prune-check --usage "src/**/*.{ts,tsx}"` adds a report of variables no source file references, without removing them.

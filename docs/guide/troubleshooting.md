@@ -7,6 +7,7 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 ## No variables found
 
 - A glob that matches no file is an error, on purpose: an unquoted glob is usually expanded by the shell first, so quote it (`--input "src/**/*.css"`).
+- Parentheses in a glob are a group, not part of a name. For a directory such as a Next.js route group, put each one in brackets: `--input "app/[(]marketing[)]/**/*.css"`.
 - Only `:root`, `:root[...]`, Tailwind's `@theme`, `@property` and the selectors you add are read. A declaration in `.card { --gap: 4px; }` is not a root variable — add `--selector ".card"` if it should be.
 - `--exclude` and a negated input (`--input "!**/vendor/**"`) remove files from the scan. Check that the stylesheet isn't caught by one.
 
@@ -27,7 +28,7 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 
 ## `--check` fails in CI
 
-`--check` compares the file's content, not its timestamp. CRLF and LF are treated as the same, so line endings alone don't make it fail. Run the CLI without `--check` to regenerate, then commit the output. If the generated file isn't committed, use the `generate && git diff --exit-code` recipe from [Recipes](/guide/recipes#ci) instead.
+`--check` compares the file's content, not its timestamp. CRLF and LF are treated as the same, so line endings alone don't make it fail. Run the CLI without `--check` to regenerate, then commit the output. If the generated file isn't committed, `--check` always fails, since there is nothing to compare with: generate the file before the type check instead, as in [Recipes](/guide/recipes#ci).
 
 ## The plugin's types aren't found
 

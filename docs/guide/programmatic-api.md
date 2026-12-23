@@ -43,7 +43,7 @@ if (!upToDate) {
 
 ## findUnusedVars
 
-`findUnusedVars(options)` takes `input`/`exclude`/`selectors`/`prefix`/`naming`/`group`/`usage`/`usageExclude` and returns `Promise<string[]>` — the CSS variable names with no detected `cssVars.<key>` usage, without writing or pruning anything. This is what `--prune-check` does on the CLI — see [Pruning unused variables](/guide/cli#pruning-unused-variables) for how the usage scan works and its limitations.
+`findUnusedVars(options)` takes `input`/`exclude`/`selectors`/`themes`/`prefix`/`naming`/`group`/`usage`/`usageExclude` and returns `Promise<string[]>` — the CSS variable names with no detected `cssVars.<key>` usage, without writing or pruning anything. This is what `--prune-check` does on the CLI — see [Pruning unused variables](/guide/cli#pruning-unused-variables) for how the usage scan works and its limitations.
 
 ```ts
 import { findUnusedVars } from 'css-typed-vars';
@@ -86,17 +86,17 @@ export default defineConfig({ input: 'src/styles/**/*.css', output: 'src/cssVars
 
 ```ts
 import {
-  parseVarNames,         // (css: string, selectors?: string[]) => string[]
-  parseVarDeclarations,  // (css: string, selectors?: string[]) => Map<string, string>
-  parsePropertyRules,    // (css: string) => Map<string, PropertyRule>
-  parseThemedDeclarations, // (css, selectors, themes) => { declarations, conditional, themes, docs }
+  parseVarNames,         // (css: string, selectors?: string[], syntax?) => string[]
+  parseVarDeclarations,  // (css: string, selectors?: string[], syntax?) => Map<string, string>
+  parsePropertyRules,    // (css: string, syntax?) => Map<string, PropertyRule>
+  parseThemedDeclarations, // (css, selectors, themes, syntax?) => ThemedDeclarations
   scanVarNames,          // (patterns, exclude?, selectors?) => Promise<string[]>
   scanVarDeclarations,   // (patterns, exclude?, selectors?) => Promise<Map<string, string>>
-  scanCss,               // (patterns, exclude?, selectors?, themes?) => Promise<{ declarations, properties, themes }>
+  scanCss,               // (patterns, exclude?, selectors?, themes?) => Promise<{ declarations, properties, themes, docs, files }>
   scanUsedKeys,          // (patterns, exclude?) => Promise<Set<string>>
-  scanReferences,        // (patterns, exclude?) => Promise<{ references, declared }>
-  parseVarReferences,    // (css) => VarReference[]
-  parseDeclaredNames,    // (css) => Set<string>
+  scanReferences,        // (patterns, exclude?) => Promise<{ references, declared, files }>
+  parseVarReferences,    // (css, syntax?) => VarReference[]
+  parseDeclaredNames,    // (css, syntax?) => Set<string>
   generateCode,          // (varNames, options?: GeneratorOptions) => string
   generateJs,            // ESM output
   generateCjs,           // CommonJS output (module.exports)
@@ -105,7 +105,9 @@ import {
 } from 'css-typed-vars';
 ```
 
-`generateCode`/`generateJs`/`generateCjs`/`generateDeclaration` take an options object as the second argument — `{ prefix?, naming?, declarations?, group?, properties?, helpers?, themes? }` (exported as the `GeneratorOptions` type):
+The `parse*` functions take the `syntax` of the text: `'scss'` (default), `'less'` or `'css'`. Pass `'css'` for a plain `.css` file, where `//` doesn't start a comment. The `scan*` functions go by each file's extension.
+
+`generateCode`/`generateJs`/`generateCjs`/`generateDeclaration` take an options object as the second argument — `{ prefix?, naming?, declarations?, group?, properties?, helpers?, themes?, docs? }` (exported as the `GeneratorOptions` type):
 
 ```ts
 const { declarations, properties } = await scanCss('src/**/*.css');
