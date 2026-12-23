@@ -115,14 +115,21 @@ export function noFilesMatchedMessage(option: string, patterns: string | string[
   return `css-typed-vars: no files matched ${option} ${globs} (relative to ${cwd.replace(/\\/g, '/')}).`;
 }
 
-// Builds a predicate telling whether a file (absolute, or relative to `cwd`)
-// is one the given globs would scan — so a watcher can react to exactly the
-// files a scan reads. Patterns are relative to `cwd`, like the scans' globs.
-export function createFileMatcher(
-  patterns: string | string[],
-  exclude?: string | string[],
-  cwd: string = process.cwd(),
-): (file: string) => boolean {
+interface CompiledGlobs {
+  /** Relative globs, as `relativeGlob` writes them. */
+  relative: string[];
+  absolute: string[];
+  /** Whether a path is excluded from the relative globs. */
+  isIgnored: (fromCwd: string, absolute: string) => boolean;
+  /** Whether a path is excluded from the absolute globs. */
+  isIgnoredAbsolute: (absolute: string) => boolean;
+}
+
+// The include and ignore globs of a scan. Each glob is matched against a path in
+// its own form, and so are the ignore globs, as globFiles does: `**/dist/**`
+// mustn't exclude the files of `src/**/*.css` because the project itself is
+// somewhere below a `dist`.
+function compileGlobs(patterns: string | string[], exclude: string | string[] | undefined, cwd: string, keepIgnore = (_glob: string) => true): CompiledGlobs {
   const normalized = normalizePatterns(patterns);
   // A negated glob (`!vendor/**`) excludes, as in findFiles — picomatch would
   // read it as "anything but vendor/**", matching every other file. A leading
@@ -132,28 +139,59 @@ export function createFileMatcher(
   const ignore = [
     ...(exclude ? normalizePatterns(exclude).filter((p) => !isNegatedGlob(p)) : []),
     ...normalized.filter((p) => p.startsWith('!')).map((p) => p.slice(1)),
-  ].map((p) => posix.normalize(p));
+  ].map((p) => posix.normalize(p)).filter(keepIgnore);
   const include = normalized.filter((p) => !p.startsWith('!'));
-  // Each glob is matched against a path in its own form, and so are the ignore
-  // globs, as globFiles does: `**/dist/**` mustn't exclude the files of
-  // `src/**/*.css` because the project itself is somewhere below a `dist`.
-  const isIncluded = picomatch(include.filter((p) => !isAbsolute(p)).map((p) => relativeGlob(p, cwd)));
-  const isIncludedAbsolute = picomatch(include.filter((p) => isAbsolute(p)).map((p) => posix.normalize(p)));
-  const isIgnoredAbsolute = picomatch(ignore, { dot: true });
-  const isIgnoredByAbsolute = picomatch(ignore.filter((p) => isAbsolute(p)), { dot: true });
+  const matchesAny = picomatch(ignore, { dot: true });
+  const matchesAbsolute = picomatch(ignore.filter((p) => isAbsolute(p)), { dot: true });
   // Compiled once per number of leading `../`, not once per file.
-  const ignoreMatchers = new Map<string, (path: string) => boolean>();
-  const isIgnored = (path: string): boolean => {
+  const matchers = new Map<string, (path: string) => boolean>();
+  const matchesRelative = (path: string): boolean => {
     const parents = /^(?:\.\.\/)*/.exec(path)![0];
-    let matcher = ignoreMatchers.get(parents);
-    if (!matcher) ignoreMatchers.set(parents, matcher = picomatch(ignoreFor(path, ignore), { dot: true }));
+    let matcher = matchers.get(parents);
+    if (!matcher) matchers.set(parents, matcher = picomatch(ignoreFor(path, ignore), { dot: true }));
     return matcher(path);
   };
+  return {
+    relative: include.filter((p) => !isAbsolute(p)).map((p) => relativeGlob(p, cwd)),
+    absolute: include.filter((p) => isAbsolute(p)).map((p) => posix.normalize(p)),
+    isIgnored: (fromCwd, absolute) => matchesRelative(fromCwd) || matchesAbsolute(absolute),
+    isIgnoredAbsolute: matchesAny,
+  };
+}
+
+// Builds a predicate telling whether a file (absolute, or relative to `cwd`)
+// is one the given globs would scan — so a watcher can react to exactly the
+// files a scan reads. Patterns are relative to `cwd`, like the scans' globs.
+export function createFileMatcher(
+  patterns: string | string[],
+  exclude?: string | string[],
+  cwd: string = process.cwd(),
+): (file: string) => boolean {
+  const globs = compileGlobs(patterns, exclude, cwd);
+  const isIncluded = picomatch(globs.relative);
+  const isIncludedAbsolute = picomatch(globs.absolute);
   return (file) => {
     const absolute = resolve(cwd, file).replace(/\\/g, '/');
     const fromCwd = relative(cwd, absolute).replace(/\\/g, '/');
-    return (isIncluded(fromCwd) && !isIgnored(fromCwd) && !isIgnoredByAbsolute(absolute))
-      || (isIncludedAbsolute(absolute) && !isIgnoredAbsolute(absolute));
+    return (isIncluded(fromCwd) && !globs.isIgnored(fromCwd, absolute))
+      || (isIncludedAbsolute(absolute) && !globs.isIgnoredAbsolute(absolute));
+  };
+}
+
+// Builds a predicate telling whether everything below a directory is excluded
+// (`**/node_modules/**`), so a watcher needn't go into it.
+export function createExcludedDirMatcher(
+  patterns: string | string[],
+  exclude?: string | string[],
+  cwd: string = process.cwd(),
+): (dir: string) => boolean {
+  // `vendor/**` matches `vendor` itself too; `vendor/*.css` says nothing about its subdirectories.
+  const globs = compileGlobs(patterns, exclude, cwd, (glob) => glob.endsWith('/**'));
+  return (dir) => {
+    const absolute = resolve(cwd, dir).replace(/\\/g, '/');
+    const fromCwd = relative(cwd, absolute).replace(/\\/g, '/');
+    return (globs.relative.length === 0 || globs.isIgnored(fromCwd, absolute))
+      && (globs.absolute.length === 0 || globs.isIgnoredAbsolute(absolute));
   };
 }
 
