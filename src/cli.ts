@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, relative, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watch } from 'chokidar';
 import { glob } from 'tinyglobby';
-import { createFileMatcher, globWatchRoots, selectorOptionsError } from './scanner.js';
+import { createFileMatcher, globWatchRoots, selectorOptionsError, type WatchRoot } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { computeKeyPath, VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
@@ -644,6 +645,12 @@ async function run({ options }: Target): Promise<void> {
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
+// Whether `path` is `dir` or something in it.
+function isWithin(path: string, dir: string): boolean {
+  const fromDir = relative(dir, resolve(path));
+  return fromDir === '' || !(/^\.\.(?:[\\/]|$)/.test(fromDir) || isAbsolute(fromDir));
+}
+
 // Regenerates when an input file changes or, with --prune, a source file
 // scanned for usage does. Bursts of events are debounced into one run, and
 // runs never overlap, so an older run can't overwrite a newer one's output.
@@ -673,8 +680,7 @@ function watchTarget(target: Target): void {
   const isInput = createFileMatcher(input!, exclude);
   const isUsage = prune ? createFileMatcher(usage!, usageExclude) : () => false;
   const isWatched = (file: string) => !outputs.has(resolve(file)) && (isInput(file) || isUsage(file));
-  const makeHandler = (label: string) => (file: string) => {
-    if (!isWatched(file)) return;
+  const schedule = (label: string, file: string) => {
     console.log(`${label}: ${relative(process.cwd(), file).replace(/\\/g, '/')}`);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -682,25 +688,42 @@ function watchTarget(target: Target): void {
       void regenerate();
     }, 100);
   };
+  const makeHandler = (label: string) => (file: string) => {
+    if (isWatched(file)) schedule(label, file);
+  };
 
   const roots = globWatchRoots([...toArray(input), ...(prune ? toArray(usage) : [])]);
-  for (const { dir, depth } of roots) {
-    const watcher = watch(dir, {
-      ignoreInitial: true,
-      depth,
-      // No need to watch a file that can't match; directories are still traversed.
-      ignored: (path, stats) => stats?.isFile() === true && !isWatched(path),
+  for (const root of roots) watchRoot(root, false);
+
+  // Watches a glob's directory, or while it doesn't exist the nearest parent
+  // that does, to see it being created: chokidar doesn't report the files of a
+  // directory that wasn't there when the watch started.
+  function watchRoot({ dir, depth }: WatchRoot, isRestart: boolean): void {
+    let base = dir;
+    let levels = 0;
+    while (!existsSync(base) && dirname(base) !== base) {
+      base = dirname(base);
+      levels++;
+    }
+    const watcher = watch(base, {
+      // After a restart the files already there are new.
+      ignoreInitial: !isRestart,
+      depth: depth === undefined ? undefined : depth + levels,
+      // No need to watch a file that can't match, nor what is next to the way
+      // down to `dir`; the directories below it are still traversed.
+      ignored: (path, stats) => (stats?.isFile() === true && !isWatched(path)) || !(isWithin(path, dir) || isWithin(dir, path)),
     })
       .on('change', makeHandler('Changed'))
       .on('add', makeHandler('Added'))
       .on('unlink', makeHandler('Removed'))
       // Once the directory itself is removed — by a clean build, or a switch to
       // a branch that doesn't have it — nothing in it is reported any more, even
-      // after it's back: watch it anew.
+      // after it's back: watch it anew. Its files may not have been reported yet.
       .on('unlinkDir', (path) => {
-        if (resolve(path) !== dir) return;
-        watcher.unwatch(dir);
-        watcher.add(dir);
+        if (resolve(path) !== base) return;
+        schedule('Removed', base);
+        void watcher.close();
+        watchRoot({ dir, depth }, true);
       })
       // Without a listener, a watcher error (a directory that can't be read, a
       // handle lost on Windows) is an uncaught exception that ends the watch.
