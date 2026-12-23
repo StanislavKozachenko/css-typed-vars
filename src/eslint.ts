@@ -4,7 +4,7 @@ import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import { lineStartsOf, parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences } from './parser.js';
-import { isNegatedGlob, noFilesMatchedMessage, syntaxFor } from './scanner.js';
+import { ignoreFor, isNegatedGlob, noFilesMatchedMessage, syntaxFor } from './scanner.js';
 
 export interface NoUndefinedVarOptions {
   /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. A negated glob (`!vendor/**`) excludes. */
@@ -26,12 +26,11 @@ const cache = new Map<string, { files: string[]; globbedAt: number; signature: s
 // CLI's scan, they're matched against a path in the form of the glob that found
 // it: relative to the working directory, or absolute for an absolute glob.
 function resolveCssFiles(pattern: string, ignore: string[], cwd: string): string[] {
-  const isIgnored = picomatch(ignore, { dot: true });
-  const notIgnored = (file: string) => !isIgnored(file.replace(/\\/g, '/'));
+  const isFileIgnored = (file: string) => picomatch(ignoreFor(file, ignore), { dot: true })(file);
   // A file's own path, whatever it contains: `app/(marketing)/tokens.css`.
   const path = resolve(cwd, pattern);
   try {
-    if (statSync(path).isFile()) return notIgnored(isAbsolute(pattern) ? path : relative(cwd, path)) ? [path] : [];
+    if (statSync(path).isFile()) return isFileIgnored((isAbsolute(pattern) ? path : relative(cwd, path)).replace(/\\/g, '/')) ? [] : [path];
   } catch {
     // Not a file: a glob.
   }
@@ -39,12 +38,14 @@ function resolveCssFiles(pattern: string, ignore: string[], cwd: string): string
     // A backslash separates directories, as `path.join('src', '**', '*.css')`
     // writes it on Windows, unless it escapes a bracket (`app/\(marketing\)/*.css`).
     const normalized = pattern.replace(/\\(?![()[\]{}])/g, '/');
-    return globSync(normalized, { cwd, absolute: true, onlyFiles: true, ignore });
+    return globSync(normalized, { cwd, absolute: true, onlyFiles: true, ignore: ignoreFor(normalized, ignore) });
   }
   // Walked from the glob's static base, like the CLI's scan: matched from the
   // working directory, an absolute glob finds nothing outside it.
   const { base, glob, isGlob } = picomatch.scan(pattern.replace(/\\/g, '/'));
-  return isGlob ? globSync(glob, { cwd: base, absolute: true, onlyFiles: true }).filter(notIgnored) : [];
+  if (!isGlob) return [];
+  const isIgnored = picomatch(ignore, { dot: true });
+  return globSync(glob, { cwd: base, absolute: true, onlyFiles: true }).filter((file) => !isIgnored(file.replace(/\\/g, '/')));
 }
 
 function findCssFiles(patterns: string[], cwd: string): string[] {
