@@ -89,6 +89,18 @@ describe('eslint no-undefined-var', () => {
     expect(messages).toMatchObject([{ messageId: 'undefinedVar', line: 3, column: 12 }]);
   });
 
+  it("doesn't take a decrement in code for a Tailwind shorthand", () => {
+    const messages = lint(`
+      let i = 9, y = 1;
+      const a = y-(--i);
+      const b = \`\${y-(--i)}\`;
+      const c = <p style={{ top: y-(--i) }}>bg-(--in-text)</p>;
+      const d = \`bg-(--in-template) \${y}\`;
+      const e = 'bg-(--in-string)';
+    `);
+    expect(messages.map((m) => m.message.match(/--[\w-]+/)?.[0])).toEqual(['--in-text', '--in-template', '--in-string']);
+  });
+
   it('supports exact ignores and prefix patterns', () => {
     const messages = lint(
       `const a = 'var(--tw-ring)'; const b = 'var(--vendor-x)'; const c = 'var(--real-missing)';`,
