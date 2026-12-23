@@ -143,6 +143,29 @@ describe('eslint no-undefined-var', () => {
     expect(messages.map((m) => m.message)).toEqual(["CSS variable '--missing' is not declared in the configured CSS files."]);
   });
 
+  it('reads a glob with backslashes, as path.join writes it on Windows', async () => {
+    const cwd = join(dir, 'backslashes');
+    await mkdir(join(cwd, 'styles', '(group)'), { recursive: true });
+    await writeFile(join(cwd, 'styles', 'tokens.css'), ':root { --own: 1px; }');
+    await writeFile(join(cwd, 'styles', '(group)', 'group.css'), ':root { --grouped: 1px; }');
+    const undeclared = (input: string | string[]) =>
+      new Linter({ cwd })
+        .verify(
+          `const a = 'var(--own)'; const b = 'var(--grouped)';`,
+          [{ plugins: { 'css-typed-vars': plugin }, rules: { 'css-typed-vars/no-undefined-var': ['error', { input }] } }],
+          'app.js',
+        )
+        .map((m) => m.message.match(/--\w+/)?.[0]);
+
+    expect(undeclared('styles\\**\\*.css')).toEqual([]);
+    expect(undeclared('styles\\*.css')).toEqual(['--grouped']);
+    // Before a bracket, a backslash is an escape.
+    expect(undeclared('styles/\\(group\\)/*.css')).toEqual(['--own']);
+    // A plain path isn't a glob, whatever it contains.
+    expect(undeclared('styles/(group)/group.css')).toEqual(['--own']);
+    expect(() => undeclared(['styles/tokens.css', '!styles/tokens.css'])).toThrow('no files matched input');
+  });
+
   it('excludes the files of a negated glob, as the CLI does', async () => {
     const cwd = join(dir, 'negated');
     await mkdir(join(cwd, 'styles', 'vendor'), { recursive: true });
