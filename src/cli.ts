@@ -193,10 +193,37 @@ const exists = (path: string): Promise<boolean> => access(path).then(() => true,
 // The config file's extension decides what is written: an ES module, a
 // TypeScript one, CommonJS, or JSON (which gets the bundled $schema for editor
 // completion).
-type ConfigFormat = 'esm' | 'ts' | 'cjs' | 'json';
+type ConfigFormat = 'esm' | 'ts' | 'cjs' | 'cjs-ts' | 'json';
 const CONFIG_FORMATS = new Map<string, ConfigFormat>([
   ['.js', 'esm'], ['.mjs', 'esm'], ['.ts', 'ts'], ['.mts', 'ts'], ['.cjs', 'cjs'], ['.json', 'json'],
 ]);
+
+// The `type` of the package.json that decides how Node.js loads a `.js`/`.ts`
+// file in `dir`: the nearest one. `undefined` when there is none (or it can't be
+// read), `'none'` when it doesn't set one.
+async function packageType(dir: string): Promise<string | undefined> {
+  const path = resolve(dir, 'package.json');
+  if (!(await exists(path))) return dirname(dir) === dir ? undefined : packageType(dirname(dir));
+  try {
+    const { type } = JSON.parse(await readFile(path, 'utf8')) as { type?: unknown };
+    return typeof type === 'string' ? type : 'none';
+  } catch {
+    return undefined;
+  }
+}
+
+// `export default` is a syntax error in a `.js` or `.ts` file of a package with
+// `"type": "commonjs"`, as `npm init` writes it. Without a `type` Node.js loads
+// it, but prints a warning about a `.js` one on every run, so that is written as
+// CommonJS too. `.mjs`, `.mts` and `.cjs` don't depend on the package.
+async function formatFor(target: string): Promise<ConfigFormat | undefined> {
+  const ext = extname(target).toLowerCase();
+  const format = CONFIG_FORMATS.get(ext);
+  if (ext !== '.js' && ext !== '.ts') return format;
+  const type = await packageType(dirname(target));
+  if (ext === '.js') return type === 'commonjs' || type === 'none' ? 'cjs' : format;
+  return type === 'commonjs' ? 'cjs-ts' : format;
+}
 
 // Narrow to broad: the first glob that matches a file is the one written, so a
 // project keeps its own styles directory rather than getting src/**.
@@ -232,6 +259,7 @@ function configSource(format: ConfigFormat, input: string, output: string): stri
   }
   const options = `{\n  input: ${quoteConfigString(input)},\n  output: ${quoteConfigString(output)},\n}`;
   if (format === 'ts') return `import type { Config } from 'css-typed-vars';\n\nexport default ${options} satisfies Config;\n`;
+  if (format === 'cjs-ts') return `module.exports = ${options} satisfies import('css-typed-vars').Config;\n`;
   const type = "/** @type {import('css-typed-vars').Config} */";
   return `${type}\n${format === 'cjs' ? 'module.exports =' : 'export default'} ${options};\n`;
 }
@@ -267,7 +295,8 @@ async function init(): Promise<void> {
   if (existing !== undefined && !forceMode) {
     throw new CliError(`css-typed-vars: "${existing}" already exists. Delete it first, or run --init --force to replace it.`);
   }
-  const format = CONFIG_FORMATS.get(extname(path).toLowerCase());
+  const target = resolve(process.cwd(), path);
+  const format = await formatFor(target);
   if (format === undefined) {
     throw new CliError(`css-typed-vars: "${path}" must end in ${[...CONFIG_FORMATS.keys()].join(', ')}.`);
   }
@@ -275,7 +304,6 @@ async function init(): Promise<void> {
   const input = getArg('--input');
   const detected = input === undefined ? await detectInput() : { pattern: input, isFound: true };
   const output = getArg('--output') ?? await detectOutput();
-  const target = resolve(process.cwd(), path);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, configSource(format, detected.pattern, output), 'utf8');
 
