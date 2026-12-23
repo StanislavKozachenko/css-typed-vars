@@ -598,6 +598,20 @@ describe('CLI --init', () => {
     expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
   });
 
+  it.each(['css-typed-vars.config.mjs', 'css-typed-vars.config.json'])('leaves installed packages out of a project-wide glob in a %s', async (file) => {
+    const { cwd, status, stdout } = await runCli({
+      'assets/a.css': ':root { --own: 1; }',
+      'node_modules/lib/dist/lib.css': ':root { --installed: 1; }',
+      'dist/out.css': ':root { --built: 1; }',
+    }, ['--init', '--config', file]);
+    expect(status).toBe(0);
+    expect(stdout).toContain('  input:  **/*.{css,scss,less}\n  exclude: **/node_modules/**, **/dist/**, **/build/**\n');
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    const vars = await readFile(join(cwd, 'cssVars.ts'), 'utf8');
+    expect(vars.match(/var\(--\w+\)/g)).toEqual(['var(--own)']);
+  });
+
   it('writes the file --config names, creating its directory', async () => {
     const { cwd, status } = await runCli({
       'assets/a.css': ':root { --a: 1; }',
@@ -1008,6 +1022,39 @@ describe('CLI --watch', () => {
       child.kill();
     }
     expect(output.stdout).toContain('Added: styles/tokens/b.css');
+  });
+
+  it.each(['styles/*.css', 'styles/tokens/**/*.css'])('sees the directory of %s come back a while after it was removed', async (input) => {
+    const { cwd, child, output } = await startWatch({ 'styles/tokens/a.css': ':root { --a: 1; }', 'styles/a.css': ':root { --a: 1; }' }, ['--input', input, '--output', 'vars.ts']);
+    const file = join(cwd, input.slice(0, input.indexOf('/*')), 'a.css');
+    const vars = () => readFile(join(cwd, 'vars.ts'), 'utf8');
+    try {
+      await rm(join(cwd, 'styles'), { recursive: true, maxRetries: 10, retryDelay: 100 });
+      await waitFor(() => output.stdout.includes('no files matched input'));
+      await new Promise((r) => setTimeout(r, 500));
+      await mkdir(join(file, '..'), { recursive: true });
+      await writeFile(file, ':root { --b: 1; }');
+      await waitFor(async () => (await vars()).includes("b: 'var(--b)'"));
+      await writeFile(file, ':root { --b: 1; --c: 2; }');
+      await waitFor(async () => (await vars()).includes("c: 'var(--c)'"));
+    } finally {
+      child.kill();
+    }
+  });
+
+  it('sees a directory that is created after the start', async () => {
+    const { cwd, child, output } = await startWatch({
+      'src/a.css': ':root { --a: 1; }',
+      'src/other/x.css': ':root { --x: 1; }',
+    }, ['--input', 'src/*.css', '--input', 'src/themes/dark/*.css', '--output', 'vars.ts']);
+    try {
+      await mkdir(join(cwd, 'src/themes/dark'), { recursive: true });
+      await writeFile(join(cwd, 'src/themes/dark/b.css'), ':root { --b: 1; }');
+      await waitFor(async () => (await readFile(join(cwd, 'vars.ts'), 'utf8')).includes("b: 'var(--b)'"));
+    } finally {
+      child.kill();
+    }
+    expect(output.stdout.match(/Added/g)).toHaveLength(1);
   });
 
   it('regenerates with --prune when a usage file changes, ignoring its own output', async () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { scanVarNames, scanVarDeclarations, scanUsedKeys, scanUsage, scanCss, createFileMatcher, globBaseDirs, globWatchRoots, findFiles } from '../scanner.js';
+import { scanVarNames, scanVarDeclarations, scanUsedKeys, scanUsage, scanCss, createExcludedDirMatcher, createFileMatcher, globBaseDirs, globWatchRoots, findFiles } from '../scanner.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -529,6 +529,25 @@ describe('createFileMatcher with a negated glob', () => {
 
   it('matches nothing without a positive glob', () => {
     expect(createFileMatcher('!styles/vendor/**', undefined, cwd)(join(cwd, 'styles', 'a.css'))).toBe(false);
+  });
+});
+
+describe('createExcludedDirMatcher', () => {
+  const cwd = join(tmpdir(), 'dist', 'project');
+  const isExcluded = (dir: string, input: string | string[], exclude?: string | string[]) => createExcludedDirMatcher(input, exclude, cwd)(join(cwd, dir));
+
+  it('matches a directory whose whole content is excluded', () => {
+    expect(isExcluded('node_modules', '**/*.css', '**/node_modules/**')).toBe(true);
+    expect(isExcluded('packages/ui/node_modules', '**/*.css', '**/node_modules/**')).toBe(true);
+    expect(isExcluded('../ui/node_modules', '../ui/**/*.css', '**/node_modules/**')).toBe(true);
+    expect(isExcluded('vendor', ['**/*.css', '!vendor/**'])).toBe(true);
+    expect(isExcluded('vendor', join(cwd, '**/*.css'), join(cwd, 'vendor/**'))).toBe(true);
+  });
+
+  it("doesn't match one that can hold a scanned file", () => {
+    expect(isExcluded('', '**/*.css', ['**/node_modules/**', '**/dist/**'])).toBe(false);
+    expect(isExcluded('src', '**/*.css')).toBe(false);
+    expect(isExcluded('vendor', '**/*.css', ['vendor/*', 'vendor/**/*.min.css', '!vendor/**'])).toBe(false);
   });
 });
 
