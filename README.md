@@ -108,7 +108,7 @@ The fastest setup writes the config file for you:
 npx css-typed-vars --init
 ```
 
-It looks for your styles, picks an output next to them and writes `css-typed-vars.config.js`. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension picks ESM, CommonJS or JSON), and `--force` to replace an existing one. It never touches `package.json`, and the file is typed by a `/** @type {import('css-typed-vars').Config} */` comment rather than an import, so it loads even when the package isn't installed and the CLI is only run through `npx`.
+It looks for your styles, picks an output next to them and writes `css-typed-vars.config.js`. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension, and for `.js` the package's `type`, picks ESM, CommonJS or JSON), and `--force` to replace an existing one. It never touches `package.json`, and the file is typed by a `/** @type {import('css-typed-vars').Config} */` comment rather than an import, so it loads even when the package isn't installed and the CLI is only run through `npx`.
 
 Or create the config file by hand:
 
