@@ -27,9 +27,9 @@ export default {
 };
 ```
 
-A `.cjs` file gets the same with `module.exports`, a `.ts`/`.mts` file a type-only `import type { Config }` with `satisfies Config`, and a `.json` file the `$schema` line.
+A `.cjs` file gets the same with `module.exports`, and so does a `.js` file in a package that isn't `"type": "module"`. A `.ts`/`.mts` file gets a type-only `import type { Config }` with `satisfies Config`, and a `.json` file the `$schema` line.
 
-`--init` tries `src/styles`, `styles`, `src`, `app` and then the whole project, and writes the first glob that matches a stylesheet. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension picks ESM, CommonJS or JSON), and `--force` to replace a config that is already there. It never touches `package.json`.
+`--init` tries `src/styles`, `styles`, `src`, `app` and then the whole project, and writes the first glob that matches a stylesheet. Pass `--input`/`--output` to skip detection, `--config <file>` to choose the file (its extension, and for `.js` the package's `type`, picks ESM, CommonJS or JSON), and `--force` to replace a config that is already there. It never touches `package.json`.
 
 Then run:
 

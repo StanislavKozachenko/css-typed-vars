@@ -558,6 +558,46 @@ describe('CLI --init', () => {
     expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
   });
 
+  it.each([
+    ['commonjs', 'module.exports = {'],
+    [undefined, 'module.exports = {'],
+    ['module', 'export default {'],
+  ])('writes a .js config that loads in a package of type %s', async (type, opening) => {
+    const { cwd, status } = await runCli({
+      'package.json': JSON.stringify({ name: 'app', type }),
+      'styles/a.css': ':root { --a: 1; }',
+    }, ['--init']);
+    expect(status).toBe(0);
+    expect(await readFile(join(cwd, 'css-typed-vars.config.js'), 'utf8')).toContain(opening);
+
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    expect(generated.status).toBe(0);
+  });
+
+  it('goes by the package.json nearest to the config file', async () => {
+    const { cwd, status } = await runCli({
+      'package.json': JSON.stringify({ type: 'module' }),
+      'tools/package.json': JSON.stringify({ type: 'commonjs' }),
+      'styles/a.css': ':root { --a: 1; }',
+    }, ['--init', '--config', 'tools/vars/tokens.config.js']);
+    expect(status).toBe(0);
+    const generated = spawnSync(process.execPath, [cliPath, '--config', 'tools/vars/tokens.config.js'], { cwd, encoding: 'utf8' });
+    expect(generated.stderr).toBe('');
+    expect(generated.status).toBe(0);
+  });
+
+  it.runIf(stripsTypes)('writes a .ts config that loads in a CommonJS package', async () => {
+    const { cwd, status } = await runCli({
+      'package.json': JSON.stringify({ type: 'commonjs' }),
+      'styles/a.css': ':root { --a: 1; }',
+    }, ['--init', '--config', 'css-typed-vars.config.ts']);
+    expect(status).toBe(0);
+    const generated = spawnSync(process.execPath, [cliPath], { cwd, encoding: 'utf8' });
+    expect(generated.status).toBe(0);
+    expect(await readFile(join(cwd, 'cssVars.ts'), 'utf8')).toContain("a: 'var(--a)'");
+  });
+
   it('writes the file --config names, creating its directory', async () => {
     const { cwd, status } = await runCli({
       'assets/a.css': ':root { --a: 1; }',
