@@ -249,6 +249,29 @@ describe('plugin Vite dev server', () => {
     expect(dev.record.sent).toEqual([]);
   });
 
+  it('reloads every environment that has loaded the virtual module', async () => {
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = viteServer();
+    const environment = (module: unknown) => {
+      const { server, record } = viteServer({ module });
+      return { record, moduleGraph: server.moduleGraph, hot: server.ws };
+    };
+    const environments = { client: environment({}), ssr: environment(null), rsc: environment({}) };
+    const hooks = plugin.raw({ input: devInput(), dts }, { framework: 'vite' }) as unknown as Hooks;
+    hooks.vite.configResolved({ command: 'serve' });
+    hooks.vite.configureServer(Object.assign(dev.server, { environments }));
+
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: orange; }');
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(300);
+
+    for (const { record } of [environments.client, environments.rsc]) {
+      expect(record.invalidated).toHaveLength(1);
+      expect(record.sent).toEqual([{ type: 'full-reload' }]);
+    }
+    expect(environments.ssr.record.sent).toEqual([]);
+  });
+
   it('watches the directories a glob outside the Vite root points at', async () => {
     await mkdir(join(dir, 'shared'), { recursive: true });
     await writeFile(join(dir, 'shared', 'b.css'), ':root { --space-md: 16px; }');
