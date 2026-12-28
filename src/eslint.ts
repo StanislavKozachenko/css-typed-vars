@@ -4,7 +4,7 @@ import type { ESLint, Rule } from 'eslint';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import { lineStartsOf, parseDeclaredNames, parseSourceDeclaredNames, parseSourceVarReferences } from './parser.js';
-import { ignoreFor, isNegatedGlob, noFilesMatchedMessage, syntaxFor } from './scanner.js';
+import { ignoreFor, isNegatedGlob, noFilesMatchedMessage, normalizePattern, scanGlob, syntaxFor } from './scanner.js';
 
 export interface NoUndefinedVarOptions {
   /** Glob(s) of CSS/SCSS/Less files whose declared custom properties count as defined. A negated glob (`!vendor/**`) excludes. */
@@ -42,14 +42,14 @@ function resolveCssFiles(pattern: string, ignore: string[], cwd: string): string
   }
   // Walked from the glob's static base, like the CLI's scan: matched from the
   // working directory, an absolute glob finds nothing outside it.
-  const { base, glob, isGlob } = picomatch.scan(pattern.replace(/\\/g, '/'));
+  const { base, glob, isGlob } = scanGlob(normalizePattern(pattern));
   if (!isGlob) return [];
   const isIgnored = picomatch(ignore, { dot: true });
   return globSync(glob, { cwd: base, absolute: true, onlyFiles: true }).filter((file) => !isIgnored(file.replace(/\\/g, '/')));
 }
 
 function findCssFiles(patterns: string[], cwd: string): string[] {
-  const ignore = patterns.filter(isNegatedGlob).map((p) => p.slice(1).replace(/\\/g, '/'));
+  const ignore = patterns.filter(isNegatedGlob).map((p) => normalizePattern(p.slice(1)));
   const files = patterns.filter((p) => !isNegatedGlob(p)).flatMap((p) => resolveCssFiles(p, ignore, cwd));
   return [...new Set(files)].sort();
 }
