@@ -183,6 +183,13 @@ export default createUnplugin((options: Options, meta) => {
   return {
     name: 'css-typed-vars',
 
+    // esbuild calls a plugin's hooks only for the imports and files these match,
+    // and each call goes through its JavaScript API: without them it's every one.
+    esbuild: {
+      onResolveFilter: /^css-typed-vars\/vars$/,
+      onLoadFilter: /css-typed-vars\/vars$/,
+    },
+
     vite: {
       enforce: 'pre' as const,
 
