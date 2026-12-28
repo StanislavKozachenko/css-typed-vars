@@ -226,10 +226,16 @@ export default createUnplugin((options: Options, meta) => {
           }
           if (myGeneration !== generation) return;
 
-          const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
-          if (mod) {
-            server.moduleGraph.invalidateModule(mod);
-            server.ws.send({ type: 'full-reload' });
+          // Since Vite 6 every environment (the browser, `ssr`, a framework's `rsc`)
+          // has a module graph and a channel of its own; Vite 5 has one for all.
+          const environments: any[] = server.environments
+            ? Object.values(server.environments)
+            : [{ moduleGraph: server.moduleGraph, hot: server.ws }];
+          for (const { moduleGraph, hot } of environments) {
+            const mod = moduleGraph.getModuleById(RESOLVED_ID);
+            if (!mod) continue;
+            moduleGraph.invalidateModule(mod);
+            hot.send({ type: 'full-reload' });
           }
         };
 
@@ -280,6 +286,11 @@ export default createUnplugin((options: Options, meta) => {
         if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
         const { names, usageFiles } = await applyPrune(collectVarNames(scanned));
         watchFiles(this, scanned, usageFiles);
+        // webpack reuses a module whose watched files are unchanged, across builds
+        // too with `cache: { type: 'filesystem' }` (Next.js's default). A stylesheet
+        // that is new isn't one of those files, nor are the plugin's options.
+        const native = this.getNativeBuildContext?.();
+        if (native?.framework === 'webpack') native.loaderContext?.cacheable(false);
         return generateJs(names, generatorOptions(scanned));
       }
     },
