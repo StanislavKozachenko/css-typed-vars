@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { scanVarNames, scanVarDeclarations, scanUsedKeys, scanUsage, scanCss, createExcludedDirMatcher, createFileMatcher, globBaseDirs, globWatchRoots, findFiles } from '../scanner.js';
+import { scanVarNames, scanVarDeclarations, scanUsedKeys, scanUsage, scanCss, createExcludedDirMatcher, createFileMatcher, globBaseDirs, globWatchRoots, noFilesMatchedMessage, findFiles } from '../scanner.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -923,6 +923,46 @@ describe('createFileMatcher agrees with what the globs scan', () => {
   it('agrees with scanCss on the reported exclude shapes', async () => {
     expect(names((await scanCss('**/*.css', '!vendor/**')).files)).toEqual(matched('**/*.css', '!vendor/**'));
     expect(names((await scanCss('**/*.css', ['vendor/**', '!vendor/v.css'])).files)).toEqual(matched('**/*.css', ['vendor/**', '!vendor/v.css']));
+  });
+
+  describe('in a directory whose name reads as a glob', () => {
+    const special = 'my (app) [x]{y}';
+
+    beforeAll(async () => {
+      for (const file of ['src/a.css', 'src/vendor/v.css']) {
+        await mkdir(join(root, special, file, '..'), { recursive: true });
+        await writeFile(join(root, special, file), ':root { --x: 1; }');
+      }
+      process.chdir(join(root, special));
+    });
+
+    afterAll(async () => {
+      process.chdir(root);
+      await rm(join(root, special), { recursive: true });
+    });
+
+    it.each<[string, string | string[], string[]]>([
+      ['an absolute glob', '<cwd>/src/**/*.css', ['**/vendor/**']],
+      ['an absolute glob with backslashes', '<cwd>\\src\\**\\*.css', ['**\\vendor\\**']],
+      ['a glob in the directory name itself', '<root>/my*/src/*.css', []],
+      ['an absolute exclude', '<cwd>/src/**/*.css', ['<cwd>/src/vendor/**']],
+      ['a relative glob with an absolute exclude', 'src/**/*.css', ['<cwd>/src/vendor/**']],
+      ['an absolute negated glob', ['<cwd>/src/**/*.css', '!<cwd>/src/vendor/**'], []],
+      ['an absolute path', '<cwd>/src/a.css', []],
+    ])('reads %s', async (_name, input, exclude) => {
+      const fill = (globs: string[]) => globs.map((p) => p.replace('<root>', root).replace('<cwd>', join(root, special)));
+      const [include, ignore] = [fill([input].flat()), fill(exclude)];
+      expect(names(await findFiles(include, ignore))).toEqual([`${special}/src/a.css`]);
+      const isMatch = createFileMatcher(include, ignore);
+      expect(isMatch(join(root, special, 'src/a.css'))).toBe(true);
+      expect(isMatch(join(root, special, 'src/vendor/v.css'))).toBe(false);
+    });
+
+    it('watches the directory by its name, and names the glob as it was written', async () => {
+      const glob = `${join(root, special).replace(/\\/g, '/')}/src/*.css`;
+      expect(globWatchRoots(glob)).toEqual([{ dir: join(root, special, 'src'), depth: 0 }]);
+      expect(noFilesMatchedMessage('input', glob)).toContain(`"${glob}"`);
+    });
   });
 
   describe('from a working directory below others', () => {

@@ -1,11 +1,42 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
-import { glob } from 'tinyglobby';
+import { escapePath, glob } from 'tinyglobby';
 import { parseThemedDeclarations, type ThemedDeclarations, Rank, parsePropertyRules, parseVarReferences, parseDeclaredNames, parseSourceVarReferences, parseSourceDeclaredNames, type CssSyntax, type PropertyRule, type VarDoc, type VarReference } from './parser.js';
 
+// An absolute glob is usually put together from a real directory
+// (`join(__dirname, 'src/**/*.css')`), whose name isn't meant as a pattern:
+// escapes the leading directories that exist as they're written, so that the
+// parentheses of `/projects/my (app)/src/**/*.css` match themselves.
+function escapeRealDirs(pattern: string): string {
+  const [, negation, path] = /^(!?)(.*)$/s.exec(pattern)!;
+  if (!/^(?:[A-Za-z]:)?\//.test(path)) return pattern;
+  let end = 0;
+  for (let slash = path.indexOf('/', 1); slash !== -1; slash = path.indexOf('/', slash + 1)) {
+    const dir = path.slice(0, slash);
+    if (/[^\w\s./:-]/.test(dir.slice(end)) && !existsSync(dir)) break;
+    end = slash;
+  }
+  return negation + escapePath(path.slice(0, end)) + path.slice(end);
+}
+
+export const normalizePattern = (pattern: string): string => escapeRealDirs(pattern.replace(/\\/g, '/'));
+
+// The static directory a normalized glob is rooted at (or the path, when it's no
+// glob), and the rest of it. The escapes of escapeRealDirs, the only backslashes
+// there are, end in that directory: they're removed here, and not left to
+// picomatch, which takes an escaped brace (`/a\{b\}/*.css`) for the end of it.
+export function scanGlob(pattern: string): { base: string; glob: string; isGlob: boolean } {
+  const lastEscape = pattern.lastIndexOf('\\');
+  if (lastEscape === -1) return picomatch.scan(pattern);
+  const restAt = pattern.indexOf('/', lastEscape);
+  const { base, glob, isGlob } = picomatch.scan(pattern.slice(restAt));
+  return { base: posix.join(pattern.slice(0, restAt).replace(/\\(.)/g, '$1'), base), glob, isGlob };
+}
+
 function normalizePatterns(patterns: string | string[]): string[] {
-  return (Array.isArray(patterns) ? patterns : [patterns]).map((p) => p.replace(/\\/g, '/'));
+  return (Array.isArray(patterns) ? patterns : [patterns]).map(normalizePattern);
 }
 
 // A blank selector (or theme selector) is not "no selector": an empty selector
@@ -79,8 +110,8 @@ async function globFiles(pattern: string, ignore: string[]): Promise<string[]> {
   // glob against real directory names, missing one written through a Windows
   // 8.3 short name (`C:/Users/LONGNA~1/...`, as os.tmpdir() returns): walk
   // from the glob's static base instead, and apply the ignore globs here.
-  const { base, glob: rest, isGlob } = picomatch.scan(pattern);
-  const [cwd, relativeGlob] = isGlob ? [base, rest] : [posix.dirname(pattern), posix.basename(pattern)];
+  const { base, glob: rest, isGlob } = scanGlob(pattern);
+  const [cwd, relativeGlob] = isGlob ? [base, rest] : [posix.dirname(base), posix.basename(base)];
   const matches = await glob(relativeGlob, { cwd, absolute: true, expandDirectories: false });
   if (ignore.length === 0) return matches;
   const isIgnored = picomatch(ignore, { dot: true });
@@ -111,7 +142,7 @@ export async function findFiles(patterns: string | string[], exclude?: string | 
 // A one-line message for a glob that matched no file: most likely a mistyped
 // glob, or one that's relative to another directory than the working one.
 export function noFilesMatchedMessage(option: string, patterns: string | string[], cwd = process.cwd()): string {
-  const globs = normalizePatterns(patterns).map((p) => `"${p}"`).join(', ');
+  const globs = (Array.isArray(patterns) ? patterns : [patterns]).map((p) => `"${p.replace(/\\/g, '/')}"`).join(', ');
   return `css-typed-vars: no files matched ${option} ${globs} (relative to ${cwd.replace(/\\/g, '/')}).`;
 }
 
@@ -223,9 +254,9 @@ export function globWatchRoots(patterns: string | string[], cwd: string = proces
   for (const pattern of normalizePatterns(patterns)) {
     // A negated glob only excludes: there's nothing to watch for it.
     if (pattern.startsWith('!')) continue;
-    const { base, glob, isGlob } = picomatch.scan(pattern);
+    const { base, glob, isGlob } = scanGlob(pattern);
     // A plain file path: watch its directory, so the file is seen even when it's created later.
-    const dir = resolve(cwd, isGlob ? base || '.' : dirname(pattern));
+    const dir = resolve(cwd, isGlob ? base || '.' : dirname(base));
     // `**`, or a brace spanning directories (`{a/b,c}`), can match at any depth.
     const depth = !isGlob ? 0 : /\*\*|\{[^}]*\//.test(glob) ? undefined : glob.split('/').length - 1;
     const previous = roots.get(dir);

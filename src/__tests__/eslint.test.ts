@@ -155,6 +155,18 @@ describe('eslint no-undefined-var', () => {
     expect(messages.map((m) => m.message)).toEqual(["CSS variable '--missing' is not declared in the configured CSS files."]);
   });
 
+  it('reads an absolute glob below a directory with brackets in its name', async () => {
+    const project = join(dir, 'my (app) [x]');
+    await mkdir(join(project, 'styles', 'vendor'), { recursive: true });
+    await writeFile(join(project, 'styles', 'tokens.css'), ':root { --bracketed: 1px; }');
+    await writeFile(join(project, 'styles', 'vendor', 'lib.css'), ':root { --excluded: 1px; }');
+    const messages = lint(
+      `const a = 'var(--bracketed)'; const b = 'var(--excluded)';`,
+      { input: [join(project, '**', '*.css'), `!${join(project, 'styles', 'vendor', '**')}`] },
+    );
+    expect(messages.map((m) => m.message)).toEqual(["CSS variable '--excluded' is not declared in the configured CSS files."]);
+  });
+
   it('reads a glob with backslashes, as path.join writes it on Windows', async () => {
     const cwd = join(dir, 'backslashes');
     await mkdir(join(cwd, 'styles', '(group)'), { recursive: true });
