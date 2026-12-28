@@ -20,6 +20,8 @@ module.exports = {
 };
 ```
 
+Next.js 16 and later use Turbopack unless told otherwise, which doesn't run webpack plugins (`next build` stops with an error): run `next dev --webpack` and `next build --webpack`.
+
 ```tsx
 import { cssVars } from 'css-typed-vars/vars';
 

@@ -427,6 +427,8 @@ module.exports = {
 };
 ```
 
+Next.js 16 and later use Turbopack unless told otherwise, which doesn't run webpack plugins (`next build` stops with an error): run `next dev --webpack` and `next build --webpack`.
+
 ### Turbopack
 
 Turbopack does not yet have a public plugin API for virtual modules. Use the CLI instead:
@@ -434,7 +436,7 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the CLI
 ```json
 {
   "scripts": {
-    "dev": "css-typed-vars && next dev --turbo",
+    "dev": "css-typed-vars && next dev --turbopack",
     "build": "css-typed-vars && next build"
   }
 }
@@ -455,7 +457,7 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the CLI
 | `prune` | `boolean` | `false` | Drop vars with no detected `cssVars.<key>` (or `cssVars.<group>.<key>` with `group`) usage. Requires `usage` |
 | `usage` | `string \| string[]` | — | Glob(s) of source files to scan for `cssVars` usage, for `prune` |
 | `usageExclude` | `string \| string[]` | — | Glob(s) of source files to exclude from the usage scan |
-| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations. `false` to skip. The default falls back to `.css-typed-vars/vars.d.ts` where the package's own directory is not writable |
+| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations, for a `paths` entry in `tsconfig.json` to point at (see [the docs](https://stanislavkozachenko.github.io/css-typed-vars/guide/plugin#types-before-the-first-build)). `false` to skip. The default falls back to `.css-typed-vars/vars.d.ts` where the package's own directory is not writable |
 | `tokens` | `string` | — | Also write a [design tokens (DTCG)](#design-tokens-dtcg) JSON file to this path |
 
 ---
