@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.21.2] - 2026-12-28
+
+### Fixed
+
+- keep watching a directory that is replaced at once
+- read an absolute glob below a directory with parentheses or brackets
+- update the variables in every Vite environment when a stylesheet changes
+- read a JSON config that starts with a byte order mark
+- pick up a new stylesheet in a webpack build with a warm cache
+- serve the variables to server-rendered code in Vite's dev server
+
+### Changed
+
+- cover types before the first build and webpack in Next.js 16
+- have esbuild call the plugin for its own import only
+
+---
+
+
 ## [0.21.1] - 2026-12-23
 
 ### Fixed
