@@ -8,6 +8,24 @@ No file is generated — CSS variables are served as a virtual module directly b
 
 TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` (and `generated.d.cts`, for a CommonJS project) automatically on each build or dev server start. Where that location is not writable (Yarn PnP, a read-only or immutable store), the plugin writes the same types as an ambient module to `.css-typed-vars/vars.d.ts` instead and says so: add `.css-typed-vars/*.d.ts` to `include` in `tsconfig.json`.
 
+## Types before the first build
+
+A type check that runs before the first build, as in a fresh CI checkout with `"build": "tsc && vite build"`, finds only the package's placeholder types, which accept any key. Build first (`vite build && tsc`), or have the plugin write the types into the project, commit them and point `tsconfig.json` at them:
+
+```ts
+cssTypedVars({ input: 'src/styles/**/*.{css,scss}', dts: 'src/css-vars.d.ts' })
+```
+
+```json
+{
+  "compilerOptions": {
+    "paths": { "css-typed-vars/vars": ["./src/css-vars.d.ts"] }
+  }
+}
+```
+
+The `paths` entry is needed: a file that is only listed in `include` doesn't change the types of `css-typed-vars/vars`.
+
 ## Vite
 
 ```ts
@@ -77,6 +95,8 @@ module.exports = {
 };
 ```
 
+Next.js 16 and later use Turbopack unless told otherwise, which doesn't run webpack plugins (`next build` stops with an error): run `next dev --webpack` and `next build --webpack`.
+
 ## Turbopack
 
 Turbopack does not yet have a public plugin API for virtual modules. Use the [CLI](/guide/cli) instead:
@@ -84,7 +104,7 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the [CL
 ```json
 {
   "scripts": {
-    "dev": "css-typed-vars && next dev --turbo",
+    "dev": "css-typed-vars && next dev --turbopack",
     "build": "css-typed-vars && next build"
   }
 }
@@ -105,5 +125,5 @@ Turbopack does not yet have a public plugin API for virtual modules. Use the [CL
 | `prune` | `boolean` | `false` | Drop vars with no detected `cssVars.<key>` usage — see [Pruning unused variables](/guide/cli#pruning-unused-variables). Requires `usage` |
 | `usage` | `string \| string[]` | — | Glob(s) of source files to scan for `cssVars` usage, for `prune` |
 | `usageExclude` | `string \| string[]` | — | Glob(s) of source files to exclude from the usage scan |
-| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations. `false` to skip. The default falls back to `.css-typed-vars/vars.d.ts` where the package's own directory is not writable |
+| `dts` | `string \| false` | inside `node_modules` | Path to write type declarations, for a `paths` entry in `tsconfig.json` to point at — see [Types before the first build](#types-before-the-first-build). `false` to skip. The default falls back to `.css-typed-vars/vars.d.ts` where the package's own directory is not writable |
 | `tokens` | `string` | — | Also write a [design tokens (DTCG)](/guide/design-tokens) JSON file to this path |
