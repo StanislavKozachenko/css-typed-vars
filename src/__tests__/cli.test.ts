@@ -140,6 +140,20 @@ describe('CLI with an array config', () => {
 });
 
 describe('CLI with a single config', () => {
+  it('reads JSON files that start with a byte order mark', async () => {
+    const { cwd, status, stderr } = await runCli({
+      'css-typed-vars.config.json': `\uFEFF${JSON.stringify({ input: 'x.css', output: 'vars.ts' })}`,
+      'x.css': ':root { --a: 1px; }',
+    }, []);
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    expect(await readFile(join(cwd, 'vars.ts'), 'utf8')).toContain("a: 'var(--a)'");
+
+    // `--init` writes CommonJS for this package.
+    const init = await runCli({ 'package.json': '\uFEFF{"type":"commonjs"}', 'x.css': ':root { --a: 1px; }' }, ['--init']);
+    expect(await readFile(join(init.cwd, 'css-typed-vars.config.js'), 'utf8')).toContain('module.exports');
+  });
+
   it('applies flags on top of the config file', async () => {
     const { cwd, status } = await runCli({
       'css-typed-vars.config.json': JSON.stringify({ input: 'x.css', output: 'vars.ts' }),
