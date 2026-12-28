@@ -40,6 +40,7 @@ export interface Options {
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
+const PACKAGE_NAME = 'css-typed-vars';
 const VIRTUAL_ID = 'css-typed-vars/vars';
 const RESOLVED_ID = '\0css-typed-vars/vars';
 
@@ -184,6 +185,15 @@ export default createUnplugin((options: Options, meta) => {
 
     vite: {
       enforce: 'pre' as const,
+
+      // Server code in development loads a bare import from `node_modules` with
+      // Node.js itself, without asking the plugins: `css-typed-vars/vars` would be
+      // the package's empty stub. `ssr` is the option of Vite 5 and of the `ssr`
+      // environment; a framework's other environments (`rsc`) have their own.
+      // Not in a build, which asks the plugins first: there, setting `ssr` would add
+      // an `ssr` environment to `vite build --app`.
+      config: (_config, { command }) => (command === 'serve' ? { ssr: { noExternal: [PACKAGE_NAME] } } : undefined),
+      configEnvironment: () => ({ resolve: { noExternal: [PACKAGE_NAME] } }),
 
       configResolved(config) {
         devServer = config.command === 'serve';
