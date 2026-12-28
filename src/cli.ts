@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, statSync, type Stats } from 'node:fs';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -666,6 +666,17 @@ function isWithin(path: string, dir: string): boolean {
   return fromDir === '' || !(/^\.\.(?:[\\/]|$)/.test(fromDir) || isAbsolute(fromDir));
 }
 
+// What tells a directory from another one created later at the same path. The
+// inode number alone doesn't: a file system may give it to the next directory.
+function dirIdentity(dir: string): string | undefined {
+  try {
+    const { ino, birthtimeMs } = statSync(dir);
+    return `${ino}:${birthtimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
 // Regenerates when an input file changes or, with --prune, a source file
 // scanned for usage does. Bursts of events are debounced into one run, and
 // runs never overlap, so an older run can't overwrite a newer one's output.
@@ -705,9 +716,6 @@ function watchTarget(target: Target): void {
       void regenerate();
     }, 100);
   };
-  const makeHandler = (label: string) => (file: string) => {
-    if (isWatched(file)) schedule(label, file);
-  };
 
   const roots = globWatchRoots([...toArray(input), ...(prune ? toArray(usage) : [])]);
   for (const root of roots) watchRoot(root, false);
@@ -722,16 +730,40 @@ function watchTarget(target: Target): void {
       base = dirname(base);
       levels++;
     }
+    // The directories being watched, to notice one that was replaced: removed and
+    // created again at once, as a script does that writes its output anew. That
+    // may be reported as no more than a change of a file, after which nothing in
+    // the new directory is.
+    const identities = new Map<string, string | undefined>();
+    let isClosed = false;
+    const restart = () => {
+      isClosed = true;
+      void watcher.close();
+      watchRoot({ dir, depth }, true);
+    };
+    const makeHandler = (label: string) => (file: string) => {
+      if (isClosed || !isWatched(file)) return;
+      schedule(label, file);
+      const parent = resolve(dirname(file));
+      const current = dirIdentity(parent);
+      if (current !== undefined && identities.has(parent) && identities.get(parent) !== current) restart();
+    };
+    // No need to watch a file that can't match, nor what is next to the way
+    // down to `dir`; the directories below it are still traversed, unless
+    // everything in them is excluded.
+    const isIgnored = (path: string, stats?: Stats): boolean => (stats?.isFile() === true && !isWatched(path))
+      || !(isWithin(path, dir) || isWithin(dir, path))
+      || (isExcludedFromInput(path) && isExcludedFromUsage(path));
     const watcher = watch(base, {
       // After a restart the files already there are new.
       ignoreInitial: !isRestart,
       depth: depth === undefined ? undefined : depth + levels,
-      // No need to watch a file that can't match, nor what is next to the way
-      // down to `dir`; the directories below it are still traversed, unless
-      // everything in them is excluded.
-      ignored: (path, stats) => (stats?.isFile() === true && !isWatched(path))
-        || !(isWithin(path, dir) || isWithin(dir, path))
-        || (isExcludedFromInput(path) && isExcludedFromUsage(path)),
+      ignored: (path, stats) => {
+        if (isIgnored(path, stats)) return true;
+        const key = resolve(path);
+        if (stats?.isDirectory() && !identities.has(key)) identities.set(key, dirIdentity(key));
+        return false;
+      },
     })
       .on('change', makeHandler('Changed'))
       .on('add', makeHandler('Added'))
@@ -740,10 +772,10 @@ function watchTarget(target: Target): void {
       // a branch that doesn't have it — nothing in it is reported any more, even
       // after it's back: watch it anew. Its files may not have been reported yet.
       .on('unlinkDir', (path) => {
-        if (resolve(path) !== base) return;
+        identities.delete(resolve(path));
+        if (isClosed || resolve(path) !== base) return;
         schedule('Removed', base);
-        void watcher.close();
-        watchRoot({ dir, depth }, true);
+        restart();
       })
       // Without a listener, a watcher error (a directory that can't be read, a
       // handle lost on Windows) is an uncaught exception that ends the watch.
