@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createServer, type PluginOption } from 'vite';
 import plugin, { ambientDeclaration, writeOutputs, type Options } from '../unplugin.js';
 
 let dir: string;
@@ -147,6 +148,17 @@ describe('plugin watch files', () => {
     expect(ctx.watched).toEqual([]);
   });
 
+  it('has webpack load the virtual module again in every build', async () => {
+    // Otherwise it's reused while the watched files are the same: a new stylesheet isn't one of them.
+    const hooks = plugin.raw({ input: input(), dts: false }, { framework: 'webpack' } as never) as unknown as Hooks;
+    const cacheable = vi.fn();
+    const ctx = Object.assign(context(), { getNativeBuildContext: () => ({ framework: 'webpack', loaderContext: { cacheable } }) });
+    await hooks.load.call(ctx, '/src/app.js');
+    expect(cacheable).not.toHaveBeenCalled();
+    await hooks.load.call(ctx, '\0css-typed-vars/vars');
+    expect(cacheable).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('leaves watching to the Vite dev server', async () => {
     const hooks = plugin.raw({ input: input(), dts: false }, { framework: 'vite' }) as unknown as Hooks;
     hooks.vite.configResolved({ command: 'serve' });
@@ -237,6 +249,29 @@ describe('plugin Vite dev server', () => {
     expect(dev.record.sent).toEqual([]);
   });
 
+  it('reloads every environment that has loaded the virtual module', async () => {
+    const dts = join(dir, 'dev', 'types', 'vars.d.ts');
+    const dev = viteServer();
+    const environment = (module: unknown) => {
+      const { server, record } = viteServer({ module });
+      return { record, moduleGraph: server.moduleGraph, hot: server.ws };
+    };
+    const environments = { client: environment({}), ssr: environment(null), rsc: environment({}) };
+    const hooks = plugin.raw({ input: devInput(), dts }, { framework: 'vite' }) as unknown as Hooks;
+    hooks.vite.configResolved({ command: 'serve' });
+    hooks.vite.configureServer(Object.assign(dev.server, { environments }));
+
+    await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: orange; }');
+    dev.emit('change', join(dir, 'dev', 'a.css'));
+    await wait(300);
+
+    for (const { record } of [environments.client, environments.rsc]) {
+      expect(record.invalidated).toHaveLength(1);
+      expect(record.sent).toEqual([{ type: 'full-reload' }]);
+    }
+    expect(environments.ssr.record.sent).toEqual([]);
+  });
+
   it('watches the directories a glob outside the Vite root points at', async () => {
     await mkdir(join(dir, 'shared'), { recursive: true });
     await writeFile(join(dir, 'shared', 'b.css'), ':root { --space-md: 16px; }');
@@ -244,6 +279,41 @@ describe('plugin Vite dev server', () => {
     const outside = join(dir, 'shared', '*.css').replace(/\\/g, '/');
     const dev = await mount({ input: outside, dts });
     expect(dev.record.added).toContain(join(dir, 'shared'));
+  });
+});
+
+describe('plugin in server code of the Vite dev server', () => {
+  it("serves the variables, not the package's empty stub", async () => {
+    // A project with the package installed: its `vars` export is what Node.js loads
+    // when Vite leaves the import to it.
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'css-typed-vars-ssr-')));
+    const installed = join(root, 'node_modules', 'css-typed-vars');
+    await mkdir(installed, { recursive: true });
+    await writeFile(join(installed, 'package.json'), JSON.stringify({ name: 'css-typed-vars', type: 'module', exports: { './vars': './vars.js' } }));
+    await writeFile(join(installed, 'vars.js'), 'export const cssVars = {};');
+    await writeFile(join(root, 'a.css'), ':root { --color-primary: red; }');
+    await writeFile(join(root, 'entry.js'), "export { cssVars } from 'css-typed-vars/vars';");
+    const server = await createServer({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      appType: 'custom',
+      server: { middlewareMode: true, ws: false },
+      plugins: [plugin.vite({ input: join(root, '*.css').replace(/\\/g, '/'), dts: false }) as PluginOption],
+    });
+    try {
+      const { cssVars } = await server.ssrLoadModule('/entry.js');
+      expect(cssVars).toEqual({ colorPrimary: 'var(--color-primary)' });
+    } finally {
+      await server.close();
+      await rm(root, { recursive: true });
+    }
+  });
+
+  it('keeps the package out of the external ones of every environment', () => {
+    // Vite 6 and later: an environment other than `ssr` doesn't read the `ssr` options.
+    const { vite } = plugin.raw({ input: '*.css' }, { framework: 'vite' }) as unknown as { vite: { configEnvironment: () => unknown } };
+    expect(vite.configEnvironment()).toEqual({ resolve: { noExternal: ['css-typed-vars'] } });
   });
 });
 

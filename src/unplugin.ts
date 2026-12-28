@@ -40,6 +40,7 @@ export interface Options {
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
+const PACKAGE_NAME = 'css-typed-vars';
 const VIRTUAL_ID = 'css-typed-vars/vars';
 const RESOLVED_ID = '\0css-typed-vars/vars';
 
@@ -185,6 +186,15 @@ export default createUnplugin((options: Options, meta) => {
     vite: {
       enforce: 'pre' as const,
 
+      // Server code in development loads a bare import from `node_modules` with
+      // Node.js itself, without asking the plugins: `css-typed-vars/vars` would be
+      // the package's empty stub. `ssr` is the option of Vite 5 and of the `ssr`
+      // environment; a framework's other environments (`rsc`) have their own.
+      // Not in a build, which asks the plugins first: there, setting `ssr` would add
+      // an `ssr` environment to `vite build --app`.
+      config: (_config, { command }) => (command === 'serve' ? { ssr: { noExternal: [PACKAGE_NAME] } } : undefined),
+      configEnvironment: () => ({ resolve: { noExternal: [PACKAGE_NAME] } }),
+
       configResolved(config) {
         devServer = config.command === 'serve';
       },
@@ -216,10 +226,16 @@ export default createUnplugin((options: Options, meta) => {
           }
           if (myGeneration !== generation) return;
 
-          const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
-          if (mod) {
-            server.moduleGraph.invalidateModule(mod);
-            server.ws.send({ type: 'full-reload' });
+          // Since Vite 6 every environment (the browser, `ssr`, a framework's `rsc`)
+          // has a module graph and a channel of its own; Vite 5 has one for all.
+          const environments: any[] = server.environments
+            ? Object.values(server.environments)
+            : [{ moduleGraph: server.moduleGraph, hot: server.ws }];
+          for (const { moduleGraph, hot } of environments) {
+            const mod = moduleGraph.getModuleById(RESOLVED_ID);
+            if (!mod) continue;
+            moduleGraph.invalidateModule(mod);
+            hot.send({ type: 'full-reload' });
           }
         };
 
@@ -270,6 +286,11 @@ export default createUnplugin((options: Options, meta) => {
         if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
         const { names, usageFiles } = await applyPrune(collectVarNames(scanned));
         watchFiles(this, scanned, usageFiles);
+        // webpack reuses a module whose watched files are unchanged, across builds
+        // too with `cache: { type: 'filesystem' }` (Next.js's default). A stylesheet
+        // that is new isn't one of those files, nor are the plugin's options.
+        const native = this.getNativeBuildContext?.();
+        if (native?.framework === 'webpack') native.loaderContext?.cacheable(false);
         return generateJs(names, generatorOptions(scanned));
       }
     },
