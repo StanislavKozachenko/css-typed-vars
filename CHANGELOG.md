@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.22.0] - 2026-12-28
+
+### Added
+
+- warn once when css-typed-vars/vars is loaded without the plugin
+
+### Changed
+
+- explain an empty cssVars at runtime
+
+---
+
+
 ## [0.21.2] - 2026-12-28
 
 ### Fixed
