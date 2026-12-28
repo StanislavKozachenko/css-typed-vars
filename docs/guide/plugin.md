@@ -99,7 +99,7 @@ Next.js 16 and later use Turbopack unless told otherwise, which doesn't run webp
 
 ## Turbopack
 
-Turbopack does not yet have a public plugin API for virtual modules. Use the [CLI](/guide/cli) instead:
+Turbopack does not yet have a public plugin API for virtual modules. Without the plugin, `css-typed-vars/vars` is an empty object: the import works, but every variable is `undefined`, and a warning is printed once. Use the [CLI](/guide/cli) instead:
 
 ```json
 {
