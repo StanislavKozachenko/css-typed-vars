@@ -148,6 +148,17 @@ describe('plugin watch files', () => {
     expect(ctx.watched).toEqual([]);
   });
 
+  it('has webpack load the virtual module again in every build', async () => {
+    // Otherwise it's reused while the watched files are the same: a new stylesheet isn't one of them.
+    const hooks = plugin.raw({ input: input(), dts: false }, { framework: 'webpack' } as never) as unknown as Hooks;
+    const cacheable = vi.fn();
+    const ctx = Object.assign(context(), { getNativeBuildContext: () => ({ framework: 'webpack', loaderContext: { cacheable } }) });
+    await hooks.load.call(ctx, '/src/app.js');
+    expect(cacheable).not.toHaveBeenCalled();
+    await hooks.load.call(ctx, '\0css-typed-vars/vars');
+    expect(cacheable).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('leaves watching to the Vite dev server', async () => {
     const hooks = plugin.raw({ input: input(), dts: false }, { framework: 'vite' }) as unknown as Hooks;
     hooks.vite.configResolved({ command: 'serve' });
