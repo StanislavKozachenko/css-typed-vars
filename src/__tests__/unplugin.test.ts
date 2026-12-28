@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { createServer, type PluginOption } from 'vite';
 import plugin, { ambientDeclaration, writeOutputs, type Options } from '../unplugin.js';
 
@@ -166,6 +167,35 @@ describe('plugin watch files', () => {
     await hooks.buildStart.call(ctx);
     await hooks.load.call(ctx, '\0css-typed-vars/vars');
     expect(ctx.watched).toEqual([]);
+  });
+});
+
+describe('plugin in esbuild', () => {
+  it('bundles the variables, and has esbuild call it for nothing but them', async () => {
+    const filters: RegExp[] = [];
+    const cssTypedVars = plugin.esbuild({ input: join(dir, 'a.css').replace(/\\/g, '/'), dts: false });
+    const result = await build({
+      stdin: { contents: "import { cssVars } from 'css-typed-vars/vars'; console.log(cssVars.colorPrimary);", resolveDir: dir },
+      bundle: true,
+      write: false,
+      logLevel: 'silent',
+      plugins: [{
+        name: 'record-filters',
+        setup: (esbuild) => cssTypedVars.setup({
+          ...esbuild,
+          onResolve: (options, callback) => { filters.push(options.filter); esbuild.onResolve(options, callback); },
+          onLoad: (options, callback) => { filters.push(options.filter); esbuild.onLoad(options, callback); },
+        }),
+      }],
+    });
+    expect(result.outputFiles[0].text).toContain('var(--color-primary)');
+    expect(filters).toHaveLength(2);
+    // Each call crosses from esbuild to Node.js, which a large bundle feels.
+    for (const filter of filters) {
+      for (const other of ['react', './cssVars', '/project/src/app.js', '/project/node_modules/css-typed-vars/dist/vars.js']) {
+        expect(filter.test(other)).toBe(false);
+      }
+    }
   });
 });
 
