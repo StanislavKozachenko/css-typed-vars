@@ -156,8 +156,12 @@ const CONFIG_FILES = [
   'css-typed-vars.config.json',
 ];
 
+// `JSON.parse` rejects the byte order mark that some Windows editors and
+// PowerShell's `Out-File` start a UTF-8 file with.
+const readJson = async (path: string): Promise<unknown> => JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
+
 async function importConfig(path: string): Promise<Config | Config[]> {
-  if (/\.json$/i.test(path)) return JSON.parse(await readFile(path, 'utf8')) as Config | Config[];
+  if (/\.json$/i.test(path)) return await readJson(path) as Config | Config[];
   const mod = await import(pathToFileURL(path).href) as { default?: Config | Config[] };
   return mod.default ?? {};
 }
@@ -205,7 +209,7 @@ async function packageType(dir: string): Promise<string | undefined> {
   const path = resolve(dir, 'package.json');
   if (!(await exists(path))) return dirname(dir) === dir ? undefined : packageType(dirname(dir));
   try {
-    const { type } = JSON.parse(await readFile(path, 'utf8')) as { type?: unknown };
+    const { type } = await readJson(path) as { type?: unknown };
     return typeof type === 'string' ? type : 'none';
   } catch {
     return undefined;
