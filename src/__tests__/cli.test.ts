@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1014,6 +1015,28 @@ describe('CLI --watch', () => {
       child.kill();
     }
   });
+
+  // Windows doesn't let go of a watched directory fast enough to replace it at once.
+  it.skipIf(process.platform === 'win32')('keeps watching a directory that is replaced at once', async () => {
+    const { cwd, child } = await startWatch({
+      'styles/tokens/a.css': ':root { --a: 1; }',
+    }, ['--input', 'styles/**/*.css', '--output', 'vars.ts']);
+    const tokens = join(cwd, 'styles', 'tokens');
+    const waitForVar = (name: string) => waitFor(async () => (await readFile(join(cwd, 'vars.ts'), 'utf8')).includes(`${name}:`));
+    try {
+      // More than once: whether the watcher sees the directory going is a race.
+      for (let i = 0; i < 6; i++) {
+        rmSync(tokens, { recursive: true });
+        mkdirSync(tokens);
+        writeFileSync(join(tokens, 'a.css'), `:root { --replaced${i}: 1; }`);
+        await waitForVar(`replaced${i}`);
+        await writeFile(join(tokens, 'a.css'), `:root { --edited${i}: 1; }`);
+        await waitForVar(`edited${i}`);
+      }
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
 
   it('keeps watching a directory that is removed and created again', async () => {
     const { cwd, child, output } = await startWatch({
