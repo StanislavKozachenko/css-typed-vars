@@ -30,6 +30,14 @@ description: "Why a variable is missing, a theme value doesn't show up, the conf
 
 `--check` compares the file's content, not its timestamp. CRLF and LF are treated as the same, so line endings alone don't make it fail. Run the CLI without `--check` to regenerate, then commit the output. If the generated file isn't committed, `--check` always fails, since there is nothing to compare with: generate the file before the type check instead, as in [Recipes](/guide/recipes#ci).
 
+## `cssVars` is empty at runtime
+
+`css-typed-vars/vars` is filled in by the bundler plugin. Code that doesn't go through the plugin gets the package's own empty `cssVars`: every variable is `undefined`, and a warning is printed once.
+
+- Turbopack can't run the plugin, and plain Node.js has no bundler: generate a file with the [CLI](/guide/cli) and import that instead.
+- With Vite, webpack, Rollup or esbuild, check that the plugin is in the config that builds this code.
+- A test runner needs the plugin too: Vitest takes it from the Vite config. Elsewhere, mock the import or use a generated file.
+
 ## The plugin's types aren't found
 
 - The plugin writes `node_modules/css-typed-vars/dist/generated.d.ts` on every build or dev-server start. Restart the editor's TypeScript server after the first one.
