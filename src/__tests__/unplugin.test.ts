@@ -62,6 +62,10 @@ function viteServer({ module = {} as unknown } = {}) {
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Retries an assertion about what a change leads to: the rescan behind it takes
+// longer than any fixed wait on a loaded machine.
+const eventually = (assertion: () => void | Promise<void>): Promise<void> => vi.waitFor(assertion, { timeout: 4000, interval: 20 });
+
 // A bundler context that records the files the plugin asks to watch.
 function context(): Context & { watched: string[] } {
   const watched: string[] = [];
@@ -223,11 +227,10 @@ describe('plugin Vite dev server', () => {
 
     await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: red; --color-accent: blue; }');
     dev.emit('change', join(dir, 'dev', 'a.css'));
-    await wait(300);
+    await eventually(() => expect(dev.record.sent).toEqual([{ type: 'full-reload' }]));
 
     expect(await readFile(dts, 'utf8')).toContain("colorAccent: 'var(--color-accent)'");
     expect(dev.record.invalidated).toHaveLength(1);
-    expect(dev.record.sent).toEqual([{ type: 'full-reload' }]);
   });
 
   it('coalesces a burst of changes into one regeneration and one reload', async () => {
@@ -238,7 +241,9 @@ describe('plugin Vite dev server', () => {
     dev.emit('change', join(dir, 'dev', 'a.css'));
     await wait(20);
     dev.emit('change', join(dir, 'dev', 'a.css'));
-    await wait(300);
+    await eventually(() => expect(dev.record.sent).not.toEqual([]));
+    // Long enough for a second regeneration, if there were one.
+    await wait(200);
 
     expect(dev.record.sent).toEqual([{ type: 'full-reload' }]);
   });
@@ -273,8 +278,9 @@ describe('plugin Vite dev server', () => {
     const dev = await mount({ input: devInput(), dts }, null);
     await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: purple; --color-muted: grey; }');
     dev.emit('change', join(dir, 'dev', 'a.css'));
-    await wait(300);
-    expect(await readFile(dts, 'utf8')).toContain('colorMuted');
+    await eventually(async () => expect(await readFile(dts, 'utf8')).toContain('colorMuted'));
+    // The reload, if there were one, comes right after the write.
+    await wait(50);
     expect(dev.record.invalidated).toEqual([]);
     expect(dev.record.sent).toEqual([]);
   });
@@ -293,7 +299,7 @@ describe('plugin Vite dev server', () => {
 
     await writeFile(join(dir, 'dev', 'a.css'), ':root { --color-primary: orange; }');
     dev.emit('change', join(dir, 'dev', 'a.css'));
-    await wait(300);
+    await eventually(() => expect(environments.rsc.record.sent).not.toEqual([]));
 
     for (const { record } of [environments.client, environments.rsc]) {
       expect(record.invalidated).toHaveLength(1);
