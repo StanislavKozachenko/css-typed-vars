@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { existsSync, statSync, type Stats } from 'node:fs';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watch } from 'chokidar';
 import { glob } from 'tinyglobby';
-import { createExcludedDirMatcher, createFileMatcher, globWatchRoots, selectorOptionsError, type WatchRoot } from './scanner.js';
+import { createExcludedDirMatcher, createFileMatcher, findFiles, globWatchRoots, selectorOptionsError, type WatchRoot } from './scanner.js';
 import { generate, checkGenerated, findUnusedVars, findUndefinedRefs, type Config, type FileReference } from './index.js';
 import { computeKeyPath, VALID_NAMINGS, type NamingConvention } from './generator.js';
 import { CONFIG_KEYS } from './config.js';
@@ -677,10 +677,26 @@ function dirIdentity(dir: string): string | undefined {
   }
 }
 
+// The files a target reads and the state they're in, to tell whether anything
+// changed in between. The change time is there for a file that is moved in, or
+// written with its old modification time.
+async function inputState({ options }: Target): Promise<string> {
+  const { input, exclude, output, prune, usage, usageExclude } = options;
+  const outputs = outputPaths(output);
+  const files = [...await findFiles(input!, exclude), ...(prune ? await findFiles(usage!, usageExclude) : [])]
+    .filter((file) => !outputs.has(resolve(file)));
+  const states = await Promise.all(files.map(async (file) => {
+    const stats = await stat(file).catch(() => undefined);
+    return `${file}:${stats?.size}:${stats?.mtimeMs}:${stats?.ctimeMs}`;
+  }));
+  return states.join('\n');
+}
+
 // Regenerates when an input file changes or, with --prune, a source file
 // scanned for usage does. Bursts of events are debounced into one run, and
 // runs never overlap, so an older run can't overwrite a newer one's output.
-function watchTarget(target: Target): void {
+// `initialState` is the target's inputState from before its first run.
+function watchTarget(target: Target, initialState: string): void {
   const { input, exclude, output, prune, usage, usageExclude } = target.options;
   // The generated files themselves: a `usage` glob may well match them (`src/**/*.ts`).
   const outputs = outputPaths(output);
@@ -710,6 +726,9 @@ function watchTarget(target: Target): void {
   const isWatched = (file: string) => !outputs.has(resolve(file)) && (isInput(file) || isUsage(file));
   const schedule = (label: string, file: string) => {
     console.log(`${label}: ${relative(process.cwd(), file).replace(/\\/g, '/')}`);
+    scheduleRun();
+  };
+  const scheduleRun = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
@@ -718,12 +737,19 @@ function watchTarget(target: Target): void {
   };
 
   const roots = globWatchRoots([...toArray(input), ...(prune ? toArray(usage) : [])]);
-  for (const root of roots) watchRoot(root, false);
+  // A change is only reported once the watcher has walked the directories, which
+  // takes a moment in a large project: what changed since the first run began and
+  // until then is found by comparing the files.
+  void Promise.all(roots.map((root) => new Promise<void>((ready) => watchRoot(root, false, ready))))
+    .then(async () => {
+      if (await inputState(target) !== initialState) scheduleRun();
+    })
+    .catch(report);
 
   // Watches a glob's directory, or while it doesn't exist the nearest parent
   // that does, to see it being created: chokidar doesn't report the files of a
   // directory that wasn't there when the watch started.
-  function watchRoot({ dir, depth }: WatchRoot, isRestart: boolean): void {
+  function watchRoot({ dir, depth }: WatchRoot, isRestart: boolean, onReady?: () => void): void {
     let base = dir;
     let levels = 0;
     while (!existsSync(base) && dirname(base) !== base) {
@@ -739,7 +765,7 @@ function watchTarget(target: Target): void {
     const restart = () => {
       isClosed = true;
       void watcher.close();
-      watchRoot({ dir, depth }, true);
+      watchRoot({ dir, depth }, true, onReady);
     };
     const makeHandler = (label: string) => (file: string) => {
       if (isClosed || !isWatched(file)) return;
@@ -765,6 +791,7 @@ function watchTarget(target: Target): void {
         return false;
       },
     })
+      .on('ready', () => onReady?.())
       .on('change', makeHandler('Changed'))
       .on('add', makeHandler('Added'))
       .on('unlink', makeHandler('Removed'))
@@ -822,10 +849,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  for (const target of targets) await run(target);
+  const initialStates: string[] = [];
+  for (const target of targets) {
+    if (watchMode) initialStates.push(await inputState(target));
+    await run(target);
+  }
 
   if (watchMode) {
-    for (const target of targets) watchTarget(target);
+    targets.forEach((target, i) => watchTarget(target, initialStates[i]));
     console.log('Watching for changes...');
   }
 }
