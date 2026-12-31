@@ -293,11 +293,11 @@ export default createUnplugin((options: Options, meta) => {
         if (scanned.files.length === 0) throw new Error(noFilesMatchedMessage('input', options.input));
         const { names, usageFiles } = await applyPrune(collectVarNames(scanned));
         watchFiles(this, scanned, usageFiles);
-        // webpack reuses a module whose watched files are unchanged, across builds
+        // webpack and Rspack reuse a module whose watched files are unchanged, across builds
         // too with `cache: { type: 'filesystem' }` (Next.js's default). A stylesheet
         // that is new isn't one of those files, nor are the plugin's options.
         const native = this.getNativeBuildContext?.();
-        if (native?.framework === 'webpack') native.loaderContext?.cacheable(false);
+        if (native?.framework === 'webpack' || native?.framework === 'rspack') native.loaderContext?.cacheable(false);
         return generateJs(names, generatorOptions(scanned));
       }
     },

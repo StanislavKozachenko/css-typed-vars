@@ -37,7 +37,7 @@ writeFileSync('dist/vars.cjs', `'use strict';\n${warnOnce}exports.cssVars = {};\
 // A CommonJS importer gets the plugin itself from `require('css-typed-vars/webpack')`,
 // as the docs show it, and still finds it under `.default` as well.
 const require = createRequire(import.meta.url);
-for (const entry of ['vite', 'rollup', 'webpack', 'esbuild']) {
+for (const entry of ['vite', 'rollup', 'webpack', 'rspack', 'esbuild']) {
   const file = `dist/${entry}.cjs`;
   appendFileSync(file, '\nmodule.exports = Object.assign(module.exports.default, { default: module.exports.default, __esModule: true });\n');
   const plugin = require(`../${file}`);
