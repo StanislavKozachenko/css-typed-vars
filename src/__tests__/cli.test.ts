@@ -949,7 +949,7 @@ describe('CLI --format', () => {
 describe('CLI --watch', () => {
   // Starts the CLI in watch mode, resolving once it's watching; the returned
   // `stdout` accumulates everything printed so far.
-  async function startWatch(files: Record<string, string>, args: string[]) {
+  async function startWatch(files: Record<string, string>, args: string[], settle = 300) {
     const cwd = await mkdtemp(join(dir, 'watch-'));
     for (const [path, content] of Object.entries(files)) {
       await mkdir(join(cwd, path, '..'), { recursive: true });
@@ -961,7 +961,7 @@ describe('CLI --watch', () => {
     child.stderr.on('data', (chunk) => { output.stdout += chunk; });
     await waitFor(() => output.stdout.includes('Watching for changes...'));
     // Give the watchers a moment to finish their initial scan.
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, settle));
     return { cwd, child, output };
   }
 
@@ -1015,6 +1015,24 @@ describe('CLI --watch', () => {
       child.kill();
     }
   });
+
+  it('picks up what changes before every directory is watched', async () => {
+    const files: Record<string, string> = { 'src/z/removed.css': ':root { --removed: 1; }', 'src/z/edited.css': ':root { --before: 1; }' };
+    for (let i = 0; i < 1500; i++) files[`src/m${i % 40}/c${i}/x.css`] = '';
+    const { cwd, child, output } = await startWatch(files, ['--input', 'src/**/*.css', '--output', 'vars.ts'], 0);
+    try {
+      writeFileSync(join(cwd, 'src/z/edited.css'), ':root { --edited: 1; }');
+      writeFileSync(join(cwd, 'src/z/added.css'), ':root { --added: 1; }');
+      rmSync(join(cwd, 'src/z/removed.css'));
+      await waitFor(async () => {
+        const vars = await readFile(join(cwd, 'vars.ts'), 'utf8');
+        return vars.includes('edited:') && vars.includes('added:') && !vars.includes('removed:');
+      }, 15_000);
+      expect(output.stdout.match(/Watching/g)).toHaveLength(1);
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
 
   // Windows doesn't let go of a watched directory fast enough to replace it at once.
   it.skipIf(process.platform === 'win32')('keeps watching a directory that is replaced at once', async () => {
