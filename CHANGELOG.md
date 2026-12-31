@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.23.0] - 2026-12-31
+
+### Added
+
+- add a `css-typed-vars/rspack` entry for Rspack and Rsbuild
+
+### Changed
+
+- describe the setup for Rspack and Rsbuild
+
+---
+
+
 ## [0.22.1] - 2026-12-31
 
 ### Fixed
