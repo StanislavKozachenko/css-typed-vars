@@ -4,7 +4,7 @@ import { defineConfig } from 'vitepress';
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
 const SITE = 'https://stanislavkozachenko.github.io/css-typed-vars/';
-const DESCRIPTION = 'Type-safe CSS custom properties: generate typed TypeScript constants from CSS, SCSS and Less variables, with a CLI or a Vite, webpack, Rollup or esbuild plugin.';
+const DESCRIPTION = 'Type-safe CSS custom properties: generate typed TypeScript constants from CSS, SCSS and Less variables, with a CLI or a Vite, webpack, Rspack, Rollup or esbuild plugin.';
 const IMAGE = 'https://repository-images.githubusercontent.com/1204912196/ef5412c5-0846-4b94-bf5d-811202144eb9';
 
 export default defineConfig({
@@ -76,7 +76,7 @@ export default defineConfig({
       {
         text: 'Plugin',
         items: [
-          { text: 'Vite, webpack, Rollup, esbuild', link: '/guide/plugin' },
+          { text: 'Vite, webpack, Rspack, Rollup, esbuild', link: '/guide/plugin' },
           { text: 'ESLint plugin', link: '/guide/eslint' },
         ],
       },

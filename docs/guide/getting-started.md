@@ -48,7 +48,7 @@ npx css-typed-vars --input "src/styles/**/*.{css,scss}" --output src/cssVars.ts
 | How it works | Generates `cssVars.ts` in your project | Virtual module, no file generated |
 | Import | `import { cssVars } from './cssVars'` | `import { cssVars } from 'css-typed-vars/vars'` |
 | Watch | `--watch` flag | `vite dev`, browser reloads automatically |
-| Works with | Everything | Vite, webpack, Rollup, esbuild (not Turbopack) |
+| Works with | Everything | Vite, webpack, Rspack, Rollup, esbuild (not Turbopack) |
 
 See [CLI](/guide/cli) and [Plugin](/guide/plugin) for the full setup of each.
 

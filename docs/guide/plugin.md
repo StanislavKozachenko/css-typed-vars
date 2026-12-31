@@ -1,5 +1,5 @@
 ---
-description: "Use css-typed-vars as a Vite, webpack, Rollup or esbuild plugin: a typed virtual module for your CSS custom properties, updated by the dev server."
+description: "Use css-typed-vars as a Vite, webpack, Rspack, Rollup or esbuild plugin: a typed virtual module for your CSS custom properties, updated by the dev server."
 ---
 
 # Plugin
@@ -47,7 +47,7 @@ import { cssVars } from 'css-typed-vars/vars';
 
 In dev mode, adding, editing or removing a file matched by `input` (minus `exclude`) triggers a rescan and a full page reload automatically. Files outside the Vite root (`../shared/*.css` in a monorepo) are watched too. With `prune`, so does a change to a source file matched by `usage`, so a newly used variable shows up in the declaration file right away.
 
-In watch builds (`vite build --watch`, `rollup --watch`, `webpack --watch`, esbuild's `context.watch()`), editing a file matched by `input` (or, with `prune`, by `usage`) triggers a rebuild. A newly created file is picked up on the next rebuild.
+In watch builds (`vite build --watch`, `rollup --watch`, `webpack --watch`, `rspack build --watch`, esbuild's `context.watch()`), editing a file matched by `input` (or, with `prune`, by `usage`) triggers a rebuild. A newly created file is picked up on the next rebuild.
 
 ## webpack
 
@@ -59,6 +59,35 @@ export default {
   plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
 };
 ```
+
+## Rspack
+
+```js
+// rspack.config.mjs
+import cssTypedVars from 'css-typed-vars/rspack';
+
+export default {
+  plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
+};
+```
+
+Rsbuild takes it through `tools.rspack`:
+
+```ts
+// rsbuild.config.ts
+import { defineConfig } from '@rsbuild/core';
+import cssTypedVars from 'css-typed-vars/rspack';
+
+export default defineConfig({
+  tools: {
+    rspack: {
+      plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
+    },
+  },
+});
+```
+
+Use this entry and not `css-typed-vars/webpack`, which Rspack accepts without an error but which has no effect there.
 
 ## Rollup
 
