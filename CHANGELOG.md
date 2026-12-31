@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.22.1] - 2026-12-31
+
+### Fixed
+
+- pick up changes made while --watch is starting
+
+### Changed
+
+- say that the webpack plugin has no effect in Rspack
+
+---
+
+
 ## [0.22.0] - 2026-12-28
 
 ### Added
