@@ -17,7 +17,7 @@ hero:
 
 features:
   - title: CLI or plugin
-    details: Generate a cssVars.ts file with the CLI, or import a virtual module directly from Vite, webpack, Rollup, or esbuild — no file written to disk.
+    details: Generate a cssVars.ts file with the CLI, or import a virtual module directly from Vite, webpack, Rspack, Rollup, or esbuild — no file written to disk.
   - title: One-command setup
     details: --init detects your styles and writes the config file, so the first typed import is two commands away.
   - title: JSDoc @default comments

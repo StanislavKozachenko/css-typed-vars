@@ -8,6 +8,7 @@ export default defineConfig({
     vite: 'src/vite.ts',
     rollup: 'src/rollup.ts',
     webpack: 'src/webpack.ts',
+    rspack: 'src/rspack.ts',
     esbuild: 'src/esbuild.ts',
     eslint: 'src/eslint.ts',
   },

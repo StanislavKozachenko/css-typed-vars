@@ -52,7 +52,7 @@ element.style.color = cssVars.colorPrimary; // 'var(--color-primary)'
 element.style.color = cssVars.colorPrimry;  // error: Property 'colorPrimry' does not exist
 ```
 
-There is also a [plugin](#plugin) for Vite, webpack, Rollup and esbuild that needs no generated file.
+There is also a [plugin](#plugin) for Vite, webpack, Rspack, Rollup and esbuild that needs no generated file.
 
 ---
 
@@ -65,6 +65,7 @@ There is also a [plugin](#plugin) for Vite, webpack, Rollup and esbuild that nee
 - [Plugin](#plugin)
   - [Vite](#vite)
   - [webpack](#webpack)
+  - [Rspack](#rspack)
   - [Rollup](#rollup)
   - [esbuild](#esbuild)
   - [Next.js (webpack)](#nextjs-webpack)
@@ -96,7 +97,7 @@ Requires Node.js 20.19+ or 22.12+.
 | How it works | Generates `cssVars.ts` in your project | Virtual module, no file generated |
 | Import | `import { cssVars } from './cssVars'` | `import { cssVars } from 'css-typed-vars/vars'` |
 | Watch | `--watch` flag | `vite dev`, browser reloads automatically |
-| Works with | Everything | Vite, webpack, Rollup, esbuild (not Turbopack) |
+| Works with | Everything | Vite, webpack, Rspack, Rollup, esbuild (not Turbopack) |
 
 ---
 
@@ -360,7 +361,7 @@ No file is generated — CSS variables are served as a virtual module directly b
 
 TypeScript types are written to `node_modules/css-typed-vars/dist/generated.d.ts` (and `generated.d.cts`, for a CommonJS project) automatically on each build or dev server start. Where that location is not writable (Yarn PnP, a read-only or immutable store), the plugin writes the same types as an ambient module to `.css-typed-vars/vars.d.ts` instead and says so: add `.css-typed-vars/*.d.ts` to `include` in `tsconfig.json`.
 
-In watch builds (`vite build --watch`, `rollup --watch`, `webpack --watch`, esbuild's `context.watch()`), editing a scanned CSS file triggers a rebuild.
+In watch builds (`vite build --watch`, `rollup --watch`, `webpack --watch`, `rspack build --watch`, esbuild's `context.watch()`), editing a scanned CSS file triggers a rebuild.
 
 ### Vite
 
@@ -391,6 +392,35 @@ export default {
   plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
 };
 ```
+
+### Rspack
+
+```js
+// rspack.config.mjs
+import cssTypedVars from 'css-typed-vars/rspack';
+
+export default {
+  plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
+};
+```
+
+Rsbuild takes it through `tools.rspack`:
+
+```ts
+// rsbuild.config.ts
+import { defineConfig } from '@rsbuild/core';
+import cssTypedVars from 'css-typed-vars/rspack';
+
+export default defineConfig({
+  tools: {
+    rspack: {
+      plugins: [cssTypedVars({ input: 'src/styles/**/*.{css,scss}' })],
+    },
+  },
+});
+```
+
+Use this entry and not `css-typed-vars/webpack`, which Rspack accepts without an error but which has no effect there.
 
 ### Rollup
 
